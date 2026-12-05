@@ -1,0 +1,68 @@
+{
+  "name": "moneydesk360",
+  "productName": "MoneyDesk 360",
+  "version": "1.0.0",
+  "description": "Full-stack integrated money management app for desktop and mobile",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "desktop": "electron .",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux",
+    "build:mobile": "node mobile/build.js",
+    "android:sync": "node mobile/build.js && npx cap sync android",
+    "android:apk": "node mobile/build.js && npx cap sync android && cd android && ./gradlew assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/filesystem": "^7.1.9",
+    "@capacitor/local-notifications": "^7.0.7",
+    "@capacitor/share": "^7.0.4",
+    "bcryptjs": "^2.4.3",
+    "chart.js": "^4.4.4",
+    "express": "^4.21.1",
+    "jsonwebtoken": "^9.0.2",
+    "nodemailer": "^10.6.3",
+    "sql.js": "^1.11.0",
+    "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.28.2"
+  },
+  "build": {
+    "appId": "com.moneydesk360.app",
+    "productName": "MoneyDesk 360",
+    "files": [
+      "electron/**",
+      "server/**",
+      "public/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "public/icons/icon-512.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "public/icons/icon-512.png"
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "public/icons/icon-512.png"
+    },
+    "asarUnpack": [
+      "node_modules/sql.js/**"
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "appId": "com.moneydesk360.app",
+  "appName": "MoneyDesk 360",
+  "webDir": "www",
+  "android": { "backgroundColor": "#0f766e" },
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_moneydesk", "iconColor": "#0f766e" }
+  }
+}
