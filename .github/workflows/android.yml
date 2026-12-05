@@ -1,0 +1,44 @@
+name: Build MoneyDesk 360 Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - name: Build offline app
+        run: node mobile/build.js
+      - name: Copy into Android project
+        run: npx cap sync android
+      - name: Build APK
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+      - run: cp android/app/build/outputs/apk/release/app-release.apk MoneyDesk360.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: MoneyDesk360-APK, path: MoneyDesk360.apk }
+      - name: Publish download (GitHub Release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: MoneyDesk 360 v1.0.${{ github.run_number }}
+          body: |
+            Download MoneyDesk360.apk below on your Android phone, open it and tap Install.
+            Works fully offline – your data stays on your phone.
+          files: MoneyDesk360.apk
+          make_latest: true
