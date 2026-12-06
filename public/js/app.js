@@ -173,22 +173,42 @@ function renderAuth(mode = 'login') {
       <h1>${reg ? 'Create your account' : 'Welcome back'}</h1>
       <p class="muted" style="margin:0 0 22px">${reg ? 'Start managing your money in under a minute.' : 'Sign in to continue to your dashboard.'}</p>
       ${reg ? `<div class="field"><label>Full name</label><input class="input" name="name" required autocomplete="name"></div>` : ''}
-      <div class="field"><label>Email</label><input class="input" type="email" name="email" required autocomplete="email"></div>
+      <div class="field"><label>Email</label><input class="input" type="email" name="email" required autocomplete="email" value="${reg ? '' : esc(localStorage.getItem('md-last-email') || '')}"></div>
       <div class="field"><label>Password</label><input class="input" type="password" name="password" required minlength="6" autocomplete="${reg ? 'new-password' : 'current-password'}"></div>
       ${reg ? `<div class="field"><label>Main currency</label><select class="input" name="currency">${CURRENCIES.map(c => `<option ${c === 'SAR' ? 'selected' : ''}>${c}</option>`).join('')}</select></div>` : ''}
+      ${reg ? '' : '<div style="text-align:right;margin:-6px 0 14px"><a href="#" id="forgot">Forgot email or password?</a></div>'}
       <button class="btn primary" style="width:100%;padding:12px">${reg ? 'Create account' : 'Sign in'}</button>
       <p class="muted" style="text-align:center;margin-top:18px">${reg ? 'Already have an account?' : 'New here?'} <a href="#/${reg ? 'login' : 'register'}">${reg ? 'Sign in' : 'Create an account'}</a></p>
     </form></div>
   </div>`;
+  const fg = $('#forgot'); if (fg) fg.onclick = e => { e.preventDefault(); forgotModal(); };
   $('#auth-form').onsubmit = guard(async e => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
     try { body.tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}
     saveSession(await api('POST', reg ? '/auth/register' : '/auth/login', body));
+    try { localStorage.setItem('md-last-email', body.email.trim().toLowerCase()); } catch {}
     setTimeout(pollNotifications, 800);
     location.hash = '#/dashboard';
   });
 }
+
+const forgotModal = guard(async () => {
+  const r = await api('GET', '/auth/local-accounts');
+  if (!r.allowed) return modal({ title: 'Forgot email or password', foot: false, body: `<p class="muted" style="margin-top:0">For security, sign-in details can only be recovered on the device that stores the data — the computer running MoneyDesk 360 or the phone with the offline app. Open MoneyDesk 360 there and tap <strong>Forgot email or password?</strong>.</p>` });
+  if (!r.accounts.length) return modal({ title: 'Forgot email or password', foot: false, body: `<p class="muted" style="margin-top:0">There are no accounts on this ${window.MD_OFFLINE ? 'phone' : 'computer'} yet. Tap <strong>Create an account</strong> to start.</p>` });
+  modal({ title: 'Recover your sign-in', submitLabel: 'Set new password',
+    body: `<p class="muted" style="margin-top:0">These accounts are saved on this ${window.MD_OFFLINE ? 'phone' : 'computer'}. Choose yours to see its email and set a new password. Your data is kept.</p>
+      <div class="list" id="acc-pick">${r.accounts.map((a, i) => `<label class="item click" style="gap:12px"><input type="radio" name="email" value="${esc(a.email)}" ${i === 0 ? 'checked' : ''} style="accent-color:var(--brand);width:18px;height:18px"><div class="avatar">${esc((a.name || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase())}</div><div class="grow"><div class="title">${esc(a.name)}</div><div class="meta">${esc(a.email)}</div></div></label>`).join('')}</div>
+      <div class="field" style="margin-top:14px"><label>New password</label><input class="input" type="password" name="new_password" required minlength="6" autocomplete="new-password"></div>
+      <div class="field"><label>Confirm new password</label><input class="input" type="password" name="confirm" required minlength="6" autocomplete="new-password"></div>`,
+    onSubmit: async d => {
+      if (d.new_password !== d.confirm) throw new Error('The two passwords do not match');
+      await api('POST', '/auth/local-reset', { email: d.email, new_password: d.new_password });
+      try { localStorage.setItem('md-last-email', d.email); } catch {}
+      toast('Password changed — sign in with your new password'); closeModal(); renderAuth('login'); return true;
+    } });
+});
 
 // ================= layout =================
 function renderShell(active) {
@@ -1438,7 +1458,14 @@ if (S.token) {
   try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz && S.user && S.user.tz !== tz) api('PUT', '/me', { tz }).then(u => { S.user = u; localStorage.setItem('md-user', JSON.stringify(u)); }).catch(() => {}); } catch {}
 }
 
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+if ((window.MD_NATIVE || (location.hostname === 'localhost' && !location.port)) && 'serviceWorker' in navigator) {
+  // the Android app loads its files from the APK – an old offline cache would serve outdated code after updates
+  navigator.serviceWorker.getRegistrations().then(regs => {
+    if (!regs.length) return;
+    Promise.all(regs.map(r => r.unregister())).then(() => (window.caches ? caches.keys().then(k => Promise.all(k.map(x => caches.delete(x)))) : null))
+      .then(() => { if (!sessionStorage.getItem('md-sw-cleared')) { sessionStorage.setItem('md-sw-cleared', '1'); location.reload(); } });
+  }).catch(() => {});
+} else if ('serviceWorker' in navigator && !(location.hostname === 'localhost' && !location.port) && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 })();

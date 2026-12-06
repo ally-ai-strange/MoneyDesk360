@@ -118,6 +118,19 @@ function createApp({ jwtSecret }) {
     return { token: sign(user), user: publicUser(user) };
   }));
 
+  // ---- recover sign-in: only on the device that holds the data (offline app, or the computer itself) ----
+  const localOnly = req => typeof window !== 'undefined' || ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket?.remoteAddress || req.ip || '');
+  app.get('/api/auth/local-accounts', wrap(req => localOnly(req) ? { allowed: true, accounts: db.all('SELECT name, email FROM users ORDER BY id') } : { allowed: false, accounts: [] }));
+  app.post('/api/auth/local-reset', wrap(req => {
+    if (!localOnly(req)) throw new HttpError(403, 'Password reset is only available on the device that stores the data');
+    const { email, new_password } = req.body || {};
+    if (!new_password || new_password.length < 6) throw new HttpError(400, 'New password must be at least 6 characters');
+    const u = db.get('SELECT id FROM users WHERE email=?', [String(email || '').trim().toLowerCase()]);
+    if (!u) throw new HttpError(404, 'Account not found');
+    db.run('UPDATE users SET password_hash=? WHERE id=?', [bcrypt.hashSync(new_password, 10), u.id]);
+    return { ok: true };
+  }));
+
   // ---- auth guard ----
   app.use('/api', (req, res, next) => {
     const h = req.headers.authorization || '';
