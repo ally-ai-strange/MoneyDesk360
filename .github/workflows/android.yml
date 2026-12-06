@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: android-build
+  cancel-in-progress: true
+
 env:
   ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
@@ -16,6 +20,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Apply uploaded update package (if any)
+        run: |
+          if [ -f MoneyDesk360-update.zip ]; then
+            unzip -o MoneyDesk360-update.zip -d .
+            if [ -f UPDATE-CLEANUP.txt ]; then
+              while IFS= read -r f; do [ -n "$f" ] && git rm -q --ignore-unmatch -- "$f" || true; done < UPDATE-CLEANUP.txt
+              rm -f UPDATE-CLEANUP.txt
+            fi
+            git rm -q --cached MoneyDesk360-update.zip; rm -f MoneyDesk360-update.zip
+            git config user.name "github-actions[bot]"
+            git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+            git add -A android public server mobile
+            git commit -m "Apply MoneyDesk360 update package" && git push || echo "nothing to commit"
+          fi
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - uses: actions/setup-java@v5
@@ -37,7 +55,7 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: MoneyDesk 360 v1.0.${{ github.run_number }}
           body: |
-            Download MoneyDesk360.apk below on your Android phone, open it and tap Install.
+            Download MoneyDesk360.apk below on your Android phone, open it and tap Update / Install.
             Works fully offline – your data stays on your phone.
           files: MoneyDesk360.apk
           make_latest: true
