@@ -273,3 +273,23 @@ svg:not([width]):not([class*=ic-]) { max-width: 24px; max-height: 24px; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 .step .grow { flex: 1; min-width: 0; }
+
+/* ---------- icons ---------- */
+.ci { display: inline-grid; place-items: center; color: var(--muted); }
+.badge-ic svg { display: block; }
+.notif-ic { color: var(--sev); }
+.empty-ic { width: 60px; height: 60px; border-radius: 18px; display: inline-grid; place-items: center; background: var(--surface-2); border: 1px solid var(--border); color: var(--brand); }
+.empty .big { font-size: 0; margin-bottom: 12px; }
+.icon-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 6px; }
+.icon-picker button { height: 42px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.icon-picker button:hover { color: var(--text); }
+.icon-picker button.on { background: color-mix(in srgb, var(--pick, var(--brand)) 15%, transparent); border-color: var(--pick, var(--brand)); color: var(--pick, var(--brand)); }
+/* show password */
+.pw-wrap { position: relative; }
+.pw-wrap .input { padding-right: 46px; }
+.pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: none; background: none; color: var(--muted); width: 38px; height: 38px; border-radius: 8px; cursor: pointer; display: grid; place-items: center; }
+.pw-eye:hover { color: var(--text); background: var(--surface); }
+.danger-zone { border-color: color-mix(in srgb, var(--red) 35%, var(--border)); }
+.banner.info-b { background: color-mix(in srgb, var(--blue) 8%, var(--surface)); border-color: color-mix(in srgb, var(--blue) 28%, transparent); }
+.banner.info-b > svg { color: var(--blue); flex: none; }
+@media (max-width: 760px) { .banner.info-b { flex-wrap: wrap; } .banner.info-b .btn { margin-left: 32px; } }

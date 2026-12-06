@@ -35,12 +35,15 @@ function monthRange(ym) { // 'YYYY-MM'
 }
 
 const DEFAULT_CATEGORIES = [
-  ['Salary', 'income', '#16a34a', '💼'], ['Business', 'income', '#0d9488', '🏢'], ['Investments', 'income', '#2563eb', '📈'], ['Gifts', 'income', '#db2777', '🎁'], ['Other Income', 'income', '#65a30d', '➕'],
-  ['Groceries', 'expense', '#ea580c', '🛒'], ['Dining Out', 'expense', '#f59e0b', '🍽️'], ['Rent & Housing', 'expense', '#7c3aed', '🏠'], ['Utilities', 'expense', '#0891b2', '💡'],
-  ['Transport & Fuel', 'expense', '#475569', '🚗'], ['Shopping', 'expense', '#e11d48', '🛍️'], ['Health', 'expense', '#dc2626', '🩺'], ['Education', 'expense', '#4f46e5', '🎓'],
-  ['Entertainment', 'expense', '#c026d3', '🎬'], ['Subscriptions', 'expense', '#9333ea', '🔁'], ['Travel', 'expense', '#0284c7', '✈️'], ['Family Support', 'expense', '#be185d', '👪'],
-  ['Charity', 'expense', '#059669', '🤲'], ['Insurance', 'expense', '#1d4ed8', '🛡️'], ['Phone & Internet', 'expense', '#0e7490', '📶'], ['Fees & Charges', 'expense', '#78716c', '🧾'], ['Other', 'expense', '#64748b', '•']
+  ['Salary', 'income', '#16a34a', 'briefcase'], ['Business', 'income', '#0d9488', 'building'], ['Investments', 'income', '#2563eb', 'trending'], ['Gifts', 'income', '#db2777', 'gift'], ['Other Income', 'income', '#65a30d', 'plusCircle'],
+  ['Groceries', 'expense', '#ea580c', 'cart'], ['Dining Out', 'expense', '#f59e0b', 'utensils'], ['Rent & Housing', 'expense', '#7c3aed', 'home'], ['Utilities', 'expense', '#0891b2', 'zap'],
+  ['Transport & Fuel', 'expense', '#475569', 'car'], ['Shopping', 'expense', '#e11d48', 'bag'], ['Health', 'expense', '#dc2626', 'heartPulse'], ['Education', 'expense', '#4f46e5', 'cap'],
+  ['Entertainment', 'expense', '#c026d3', 'film'], ['Subscriptions', 'expense', '#9333ea', 'repeat'], ['Travel', 'expense', '#0284c7', 'plane'], ['Family Support', 'expense', '#be185d', 'users'],
+  ['Charity', 'expense', '#059669', 'heart'], ['Insurance', 'expense', '#1d4ed8', 'shield'], ['Phone & Internet', 'expense', '#0e7490', 'wifi'], ['Fees & Charges', 'expense', '#78716c', 'receipt'], ['Other', 'expense', '#64748b', 'tagIcon']
 ];
+
+const LEGACY_ICON_MAP = {"💼": "briefcase", "🏢": "building", "📈": "trending", "🎁": "gift", "➕": "plusCircle", "🛒": "cart", "🍽️": "utensils", "🏠": "home", "💡": "zap", "🚗": "car", "🛍️": "bag", "🩺": "heartPulse", "🎓": "cap", "🎬": "film", "🔁": "repeat", "✈️": "plane", "👪": "users", "🤲": "heart", "🛡️": "shield", "📶": "wifi", "🧾": "receipt", "•": "tagIcon"};
+function migrateIcons() { try { Object.entries(LEGACY_ICON_MAP).forEach(([e, k]) => db.run('UPDATE categories SET icon=? WHERE icon=?', [k, e])); } catch (e) { console.warn('icon migration', e.message); } }
 
 function balances(userId) {
   return db.all(`
@@ -76,6 +79,7 @@ function validateTx(b, userId) {
 
 // ---------- app ----------
 function createApp({ jwtSecret }) {
+  migrateIcons();
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '10mb' }));
@@ -337,7 +341,7 @@ function createApp({ jwtSecret }) {
   app.delete('/api/notifications', wrap(req => { db.run('DELETE FROM notifications WHERE user_id=? AND read=1', [U(req)]); return { ok: true }; }));
   app.post('/api/notifications/check', wrap(req => { notify.checkUser(U(req)); return { ok: true }; }));
   app.post('/api/notifications/test', wrap(req => {
-    const n = notify.create(U(req), { type: 'system', severity: 'success', title: 'Notifications are working ✅', body: 'This is how MoneyDesk 360 reminders will appear.', link: 'notifications', ref_key: 'test:' + Date.now() });
+    const n = notify.create(U(req), { type: 'system', severity: 'success', title: 'Notifications are working', body: 'This is how MoneyDesk 360 reminders will appear.', link: 'notifications', ref_key: 'test:' + Date.now() });
     return n;
   }));
   app.get('/api/notification-settings', wrap(req => ({ settings: notify.getSettings(U(req)), defaults: notify.DEFAULTS, push: { available: !!notify.vapidPublicKey, publicKey: notify.vapidPublicKey, devices: db.get('SELECT COUNT(*) n FROM push_subscriptions WHERE user_id=?', [U(req)]).n }, email: { available: notify.emailEnabled, address: req.user.email } })));
@@ -527,6 +531,60 @@ function createApp({ jwtSecret }) {
       (data.goals || []).forEach(r => ins('goals', r, ['name', 'target', 'saved', 'deadline', 'color']));
       (data.debts || []).forEach(r => ins('debts', r, ['name', 'direction', 'principal', 'paid', 'interest_rate', 'due_date', 'note', 'min_payment']));
       if (data.plan_profile) plan.saveProfile(uid, data.plan_profile);
+    });
+    return { ok: true };
+  }));
+
+  // ---- reset / remove sample data ----
+  const SAMPLE = {
+    accounts: ['Main Bank Account', 'Savings', 'Credit Card', 'Investment Portfolio (VWRA)'],
+    bills: ['Rent', 'Electricity', 'Mobile & Internet', 'Netflix', 'Water Bill', 'Gym Membership', 'Car Insurance'],
+    goals: ['Emergency Fund', 'Umrah Trip', 'New Laptop'],
+    debts: ['Car Loan', 'Personal Finance', 'Loan to Ahmed'],
+    payees: ['Employer', 'Landlord', 'SEC Electricity', 'STC', 'Panda', 'Tamimi Markets', 'Lulu', 'Al Baik', 'Cafe', 'Aldrees', 'Petromin', 'Amazon', 'Netflix', 'Family transfer', 'Ehsan', 'Monthly saving', 'Card payment', 'Freelance project'],
+    budgets: [['Groceries', 1800], ['Dining Out', 700], ['Transport & Fuel', 700], ['Shopping', 800], ['Utilities', 450]]
+  };
+  const inList = a => a.map(() => '?').join(',');
+  app.post('/api/reset', wrap(req => {
+    const uid = U(req); const mode = req.body?.mode;
+    if (mode === 'sample') {
+      const counts = db.tx(() => {
+        const accIds = db.all(`SELECT id FROM accounts WHERE user_id=? AND name IN (${inList(SAMPLE.accounts)})`, [uid, ...SAMPLE.accounts]).map(r => r.id);
+        let tx = 0;
+        if (accIds.length) tx += db.run(`DELETE FROM transactions WHERE user_id=? AND (account_id IN (${inList(accIds)}) OR to_account_id IN (${inList(accIds)}))`, [uid, ...accIds, ...accIds]).changes;
+        tx += db.run(`DELETE FROM transactions WHERE user_id=? AND payee IN (${inList(SAMPLE.payees)})`, [uid, ...SAMPLE.payees]).changes;
+        const bills = db.all(`SELECT id FROM bills WHERE user_id=? AND name IN (${inList(SAMPLE.bills)})`, [uid, ...SAMPLE.bills]).map(r => r.id);
+        bills.forEach(id => { db.run('UPDATE transactions SET bill_id=NULL WHERE bill_id=?', [id]); db.run("DELETE FROM notifications WHERE ref_type='bill' AND ref_id=?", [id]); });
+        const b = db.run(`DELETE FROM bills WHERE user_id=? AND name IN (${inList(SAMPLE.bills)})`, [uid, ...SAMPLE.bills]).changes;
+        const g = db.run(`DELETE FROM goals WHERE user_id=? AND name IN (${inList(SAMPLE.goals)})`, [uid, ...SAMPLE.goals]).changes;
+        const d = db.run(`DELETE FROM debts WHERE user_id=? AND name IN (${inList(SAMPLE.debts)})`, [uid, ...SAMPLE.debts]).changes;
+        SAMPLE.budgets.forEach(([c, a]) => db.run('DELETE FROM budgets WHERE user_id=? AND amount=? AND category_id=(SELECT id FROM categories WHERE user_id=? AND name=?)', [uid, a, uid, c]));
+        const a = accIds.length ? db.run(`DELETE FROM accounts WHERE id IN (${inList(accIds)})`, accIds).changes : 0;
+        db.run("UPDATE accounts SET opening_balance=0 WHERE user_id=? AND type='cash' AND name='Cash Wallet' AND opening_balance=3000", [uid]);
+        db.run('DELETE FROM notifications WHERE user_id=?', [uid]);
+        return { accounts: a, transactions: tx, bills: b, goals: g, debts: d };
+      });
+      return { ok: true, removed: counts };
+    }
+    if (mode === 'all') {
+      if (req.body?.confirm !== 'RESET') throw new HttpError(400, 'Type RESET to confirm');
+      db.tx(() => {
+        ['transactions', 'budgets', 'bills', 'goals', 'debts', 'notifications', 'push_subscriptions', 'plan_profiles', 'notification_settings'].forEach(t => db.run(`DELETE FROM ${t} WHERE user_id=?`, [uid]));
+        db.run('DELETE FROM accounts WHERE user_id=?', [uid]);
+        db.run('DELETE FROM categories WHERE user_id=?', [uid]);
+        DEFAULT_CATEGORIES.forEach(c => db.run('INSERT INTO categories(user_id,name,kind,color,icon) VALUES(?,?,?,?,?)', [uid, ...c]));
+        db.run('INSERT INTO accounts(user_id,name,type,opening_balance,color) VALUES(?,?,?,?,?)', [uid, 'Cash Wallet', 'cash', 0, '#16a34a']);
+      });
+      return { ok: true };
+    }
+    throw new HttpError(400, 'Unknown reset mode');
+  }));
+  app.delete('/api/me', wrap(req => {
+    if (!bcrypt.compareSync(req.body?.password || '', req.user.password_hash)) throw new HttpError(400, 'Password is incorrect');
+    const uid = U(req);
+    db.tx(() => {
+      ['transactions', 'budgets', 'bills', 'goals', 'debts', 'notifications', 'push_subscriptions', 'plan_profiles', 'notification_settings', 'accounts', 'categories'].forEach(t => db.run(`DELETE FROM ${t} WHERE user_id=?`, [uid]));
+      db.run('DELETE FROM users WHERE id=?', [uid]);
     });
     return { ok: true };
   }));

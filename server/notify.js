@@ -191,7 +191,7 @@ function checkUser(userId) {
   // --- Goals ---
   if (s.goals) {
     db.all('SELECT * FROM goals WHERE user_id=?', [userId]).forEach(g => {
-      if (g.saved >= g.target) return create(userId, { type: 'goal', severity: 'success', title: `🎉 Goal reached: ${g.name}`, body: `You've saved ${fmtMoney(g.saved, cur)} — target achieved!`, link: 'goals', ref_type: 'goal', ref_id: g.id, ref_key: `goal:${g.id}:reached:${g.target}` });
+      if (g.saved >= g.target) return create(userId, { type: 'goal', severity: 'success', title: `Goal reached: ${g.name}`, body: `You've saved ${fmtMoney(g.saved, cur)} — target achieved!`, link: 'goals', ref_type: 'goal', ref_id: g.id, ref_key: `goal:${g.id}:reached:${g.target}` });
       if (g.deadline) { const d = dayDiff(g.deadline, today); if (d >= 0 && d <= 7) create(userId, { type: 'goal', severity: 'info', title: `${g.name}: deadline in ${plural(d, 'day')}`, body: `${fmtMoney(g.target - g.saved, cur)} still to go.`, link: 'goals', ref_type: 'goal', ref_id: g.id, ref_key: `goal:${g.id}:${g.deadline}:soon` }); }
     });
   }

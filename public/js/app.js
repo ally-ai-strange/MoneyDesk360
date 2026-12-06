@@ -59,12 +59,97 @@ const P = {
 };
 const ic = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${P[n]}"/></svg>`;
 
+// ================= professional line-icon set (Lucide-style, ISC) =================
+const I = {
+  wallet: '<path d="M20 12V8H6a2 2 0 0 1 0-4h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/>',
+  briefcase: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
+  building: '<path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h.01M15 9h.01M9 13h.01M15 13h.01M9 17h.01M15 17h.01"/>',
+  trending: '<path d="M23 6l-9.5 9.5-5-5L1 18"/><path d="M17 6h6v6"/>',
+  trendingDown: '<path d="M23 18l-9.5-9.5-5 5L1 6"/><path d="M17 18h6v-6"/>',
+  gift: '<path d="M20 12v10H4V12"/><path d="M2 7h20v5H2z"/><path d="M12 22V7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
+  plusCircle: '<circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/>',
+  cart: '<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>',
+  utensils: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3zm0 0v7"/>',
+  home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
+  zap: '<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>',
+  car: '<path d="M5 17H3v-5l2.5-5h13L21 12v5h-2"/><path d="M3 12h18"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/><path d="M9.5 17h5"/>',
+  bag: '<path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
+  heartPulse: '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z"/><path d="M3.5 12h5l1.5-3 3 6 1.5-3h5.5"/>',
+  cap: '<path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/><path d="M22 10v6"/>',
+  film: '<rect x="2" y="2" width="20" height="20" rx="2.18"/><path d="M7 2v20M17 2v20M2 12h20M2 7h5M2 17h5M17 17h5M17 7h5"/>',
+  repeat: '<path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+  plane: '<path d="M17.8 19.2L16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',
+  users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  heart: '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  shieldCheck: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',
+  wifi: '<path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/>',
+  receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 7h8M8 11h8M8 15h5"/>',
+  tagIcon: '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><path d="M7 7h.01"/>',
+  landmark: '<path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="M12 2l9 5H3z"/>',
+  banknote: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+  piggy: '<path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5z"/><path d="M2 9v1c0 1.1.9 2 2 2h1"/><path d="M16 11h.01"/>',
+  card: '<rect x="1" y="4" width="22" height="16" rx="2"/><path d="M1 10h22M5 15h4"/>',
+  phone: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-5"/>',
+  target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  coins: '<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18M7 6h1v4M16.71 13.88l.7.71-2.82 2.82"/>',
+  coffee: '<path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path d="M6 2v2M10 2v2M14 2v2"/>',
+  fuel: '<path d="M3 22h12M4 9h10"/><path d="M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18"/><path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0V9.83a2 2 0 0 0-.59-1.42L18 5"/>',
+  activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  droplet: '<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>',
+  tv: '<rect x="2" y="7" width="20" height="15" rx="2"/><path d="M17 2l-5 5-5-5"/>',
+  bus: '<rect x="3" y="3" width="18" height="15" rx="2"/><path d="M3 10h18M7 21v-3M17 21v-3M7 14h.01M17 14h.01"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+  percent: '<path d="M19 5L5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+  award: '<circle cx="12" cy="8" r="6"/><path d="M15.48 12.89L17 22l-5-3-5 3 1.52-9.11"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>',
+  checkCircle: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/>',
+  alertTri: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/>',
+  bellIcon: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  bellOff: '<path d="M13.73 21a2 2 0 0 1-3.46 0M18.63 13A17.89 17.89 0 0 1 18 8M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14M18 8a6 6 0 0 0-9.33-5M1 1l22 22"/>',
+  moonIcon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+  hand: '<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>',
+  waveHand: '<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>',
+  lightbulb: '<path d="M9 18h6M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/>',
+  store: '<path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v9h14v-9M10 21v-5h4v5"/>',
+  transfer: '<path d="M7 10l-4 4 4 4M3 14h14M17 4l4 4-4 4M21 8H7"/>',
+  sparkles: '<path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/><path d="M19 3v4M17 5h4"/>',
+  baby: '<circle cx="12" cy="8" r="4"/><path d="M8 20c0-2.2 1.8-4 4-4s4 1.8 4 4M10 8h.01M14 8h.01"/>',
+  paw: '<circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.05Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10z"/>'
+};
+I.eye = '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>';
+I.eyeOff = '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/>';
+// ---- show / hide password on every password field ----
+function enhancePasswords(root = document) {
+  root.querySelectorAll('input[type=password]:not([data-pw])').forEach(inp => {
+    inp.dataset.pw = '1';
+    const wrap = document.createElement('div'); wrap.className = 'pw-wrap';
+    inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'pw-eye'; btn.setAttribute('aria-label', 'Show password'); btn.title = 'Show password';
+    btn.innerHTML = svgIcon('eye', 19);
+    btn.onclick = () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; btn.innerHTML = svgIcon(show ? 'eyeOff' : 'eye', 19); btn.title = show ? 'Hide password' : 'Show password'; btn.setAttribute('aria-label', btn.title); inp.focus(); };
+    wrap.appendChild(btn);
+  });
+}
+new MutationObserver(() => enhancePasswords()).observe(document.documentElement, { childList: true, subtree: true });
+const LEGACY_ICONS = { '💼': 'briefcase', '🏢': 'building', '📈': 'trending', '🎁': 'gift', '➕': 'plusCircle', '🛒': 'cart', '🍽️': 'utensils', '🏠': 'home', '💡': 'zap', '🚗': 'car', '🛍️': 'bag', '🩺': 'heartPulse', '🎓': 'cap', '🎬': 'film', '🔁': 'repeat', '✈️': 'plane', '👪': 'users', '🤲': 'heart', '🛡️': 'shield', '📶': 'wifi', '🧾': 'receipt', '•': 'tagIcon', '🏦': 'landmark', '💵': 'banknote', '🐖': 'piggy', '💳': 'card', '📱': 'phone', '⇄': 'transfer', '✓': 'checkCircle' };
+const PICKER_ICONS = ['wallet', 'briefcase', 'building', 'trending', 'gift', 'coins', 'cart', 'utensils', 'coffee', 'home', 'zap', 'droplet', 'car', 'fuel', 'bus', 'plane', 'bag', 'store', 'heartPulse', 'activity', 'cap', 'book', 'film', 'music', 'tv', 'repeat', 'users', 'baby', 'paw', 'heart', 'shield', 'wifi', 'phone', 'receipt', 'wrench', 'globe', 'percent', 'landmark', 'card', 'piggy', 'target', 'tagIcon'];
+const iconKey = k => (I[k] ? k : LEGACY_ICONS[k] || null);
+const svgIcon = (k, size = 18, sw = 1.9) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
+const catIcon = (k, size = 16) => { const key = iconKey(k); return key ? `<span class="ci">${svgIcon(key, size)}</span>` : (k ? `<span>${esc(k)}</span>` : ''); };
+
 const NAV = [
   ['dashboard', 'Dashboard'], ['transactions', 'Transactions', 'tx'], ['accounts', 'Accounts'], ['budgets', 'Budgets'],
   ['bills', 'Bills & Payments'], ['notifications', 'Notifications', 'bell'], ['goals', 'Savings Goals'], ['debts', 'Debts & Loans'], ['reports', 'Reports'], ['plan', 'Financial Plan'], ['settings', 'Settings']
 ];
 const ACCOUNT_TYPES = { bank: 'Bank account', cash: 'Cash', savings: 'Savings', credit: 'Credit card', wallet: 'E-wallet', investment: 'Investment', other: 'Other' };
-const ACCOUNT_ICONS = { bank: '🏦', cash: '💵', savings: '🐖', credit: '💳', wallet: '📱', investment: '📈', other: '💼' };
+const ACCOUNT_ICONS = { bank: 'landmark', cash: 'banknote', savings: 'piggy', credit: 'card', wallet: 'phone', investment: 'chart', other: 'briefcase' };
 const CURRENCIES = ['SAR', 'AED', 'QAR', 'KWD', 'BHD', 'OMR', 'EGP', 'USD', 'EUR', 'GBP', 'PHP', 'INR', 'PKR', 'JPY', 'CNY', 'AUD', 'CAD', 'SGD', 'MYR', 'IDR', 'TRY', 'ZAR', 'NGN'];
 
 // ================= auth =================
@@ -141,9 +226,10 @@ function renderShell(active) {
 }
 
 const topbar = (title, sub, actions = '') => `<div class="topbar"><h1>${title}${sub ? `<span class="sub">${sub}</span>` : ''}</h1>${actions}</div>`;
-const emptyState = (emoji, text, action = '') => `<div class="empty"><div class="big">${emoji}</div><div>${text}</div>${action ? `<div style="margin-top:14px">${action}</div>` : ''}</div>`;
+const EMPTY_MAP = { '👋': 'waveHand', '🧾': 'receipt', '🎯': 'target', '📭': 'inbox', '🐖': 'piggy', '🏦': 'landmark', '🔍': 'search', '📊': 'chart', '🏪': 'store', '⚠️': 'alertTri', '✅': 'checkCircle', '🎉': 'award', '🙌': 'checkCircle', '🤝': 'users', '🕓': 'calendar', '🔕': 'bellOff' };
+const emptyState = (emoji, text, action = '') => `<div class="empty"><div class="big">${(EMPTY_MAP[emoji] || I[emoji]) ? `<span class="empty-ic">${svgIcon(EMPTY_MAP[emoji] || emoji, 28, 1.7)}</span>` : emoji}</div><div>${text}</div>${action ? `<div style="margin-top:14px">${action}</div>` : ''}</div>`;
 const progressBar = (pct, color) => `<div class="progress"><i style="width:${Math.min(100, Math.max(0, pct))}%;background:${color || (pct > 100 ? 'var(--red)' : pct > 85 ? 'var(--amber)' : 'var(--brand)')}"></i></div>`;
-const catBadge = (icon, color) => `<div class="badge-ic" style="background:${color || '#64748b'}1f;color:${color}">${esc(icon || '•')}</div>`;
+const catBadge = (icon, color) => { const c = color || '#64748b'; const key = iconKey(icon || 'tagIcon'); return `<div class="badge-ic" style="background:${c}1a;color:${c}">${key ? svgIcon(key, 19) : esc(icon)}</div>`; };
 
 // ================= modal =================
 function modal({ title, body, foot, onOpen, onSubmit, submitLabel = 'Save', onDelete, deleteConfirm = 'Delete this item? This cannot be undone.' }) {
@@ -171,8 +257,8 @@ function closeModal() { $('#modal-root').innerHTML = ''; }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
 const opt = (v, label, sel) => `<option value="${esc(v)}" ${String(sel) === String(v) ? 'selected' : ''}>${esc(label)}</option>`;
-const accountOptions = (sel, blank) => (blank ? opt('', blank, sel) : '') + S.accounts.filter(a => !a.archived || String(a.id) === String(sel)).map(a => opt(a.id, `${ACCOUNT_ICONS[a.type] || ''} ${a.name}`, sel)).join('');
-const categoryOptions = (kind, sel, blank = 'Uncategorised') => opt('', blank, sel) + S.categories.filter(c => !kind || c.kind === kind).map(c => opt(c.id, `${c.icon} ${c.name}`, sel)).join('');
+const accountOptions = (sel, blank) => (blank ? opt('', blank, sel) : '') + S.accounts.filter(a => !a.archived || String(a.id) === String(sel)).map(a => opt(a.id, a.name, sel)).join('');
+const categoryOptions = (kind, sel, blank = 'Uncategorised') => opt('', blank, sel) + S.categories.filter(c => !kind || c.kind === kind).map(c => opt(c.id, c.name, sel)).join('');
 async function loadRefs() { [S.accounts, S.categories] = await Promise.all([api('GET', '/accounts'), api('GET', '/categories')]); }
 
 // ================= transaction form =================
@@ -224,7 +310,7 @@ function txRow(t, click = true) {
   const title = t.payee || (isT ? 'Transfer' : t.category_name || 'Uncategorised');
   const meta = isT ? `${esc(t.account_name)} → ${esc(t.to_account_name)}` : `${esc(t.category_name || 'Uncategorised')} · ${esc(t.account_name)}`;
   return `<div class="item ${click ? 'click' : ''}" data-tx="${t.id}">
-    ${isT ? catBadge('⇄', '#2563eb') : catBadge(t.category_icon, t.category_color)}
+    ${isT ? catBadge('transfer', '#2563eb') : catBadge(t.category_icon, t.category_color)}
     <div class="grow"><div class="title">${esc(title)}</div><div class="meta">${meta} · ${fmtDate(t.date)}</div></div>
     <div class="amt num ${t.type === 'income' ? 'pos' : t.type === 'expense' ? '' : 'muted'}">${signed(t.amount, t.type)}</div></div>`;
 }
@@ -259,6 +345,13 @@ function donutChart(canvas, rows) {
 // ================= views =================
 const views = {};
 
+const SAMPLE_ACCOUNTS = ['Main Bank Account', 'Savings', 'Credit Card', 'Investment Portfolio (VWRA)'];
+const removeSampleData = guard(async () => {
+  if (!confirm('Remove all sample data? Only the demo accounts, transactions, bills, goals, debts and budgets are deleted — anything you added yourself stays.')) return;
+  const r = await api('POST', '/reset', { mode: 'sample' });
+  toast(`Sample data removed (${r.removed.transactions} transactions, ${r.removed.accounts} accounts)`);
+  S.dashMonth = null; S.txFilter = null; location.hash = '#/dashboard'; route();
+});
 views.dashboard = async el => {
   const month = S.dashMonth || thisMonth();
   const d = await api('GET', `/dashboard?month=${month}`);
@@ -273,6 +366,7 @@ views.dashboard = async el => {
   const alertBanner = overdueBills.length || todayBills.length ? `<a class="banner ${overdueBills.length ? 'danger' : 'warn'}" href="#/bills">${ic(overdueBills.length ? 'alert' : 'bell')}<div class="grow">${overdueBills.length ? `<strong>${overdueBills.length} overdue ${overdueBills.length === 1 ? 'bill' : 'bills'}</strong> (${overdueBills.map(b => esc(b.name)).join(', ')})` : ''}${overdueBills.length && todayBills.length ? ' · ' : ''}${todayBills.length ? `<strong>Due today:</strong> ${todayBills.map(b => `${esc(b.name)} ${money(b.amount)}`).join(', ')}` : ''}</div><span class="hide-sm">Review ${ic('chevR', 'ic-sm')}</span></a>` : '';
   el.innerHTML = topbar(`Hello, ${esc(S.user.name.split(' ')[0])}`, 'Here’s where your money stands',
     `<div class="row"><button class="icon-btn" id="m-prev">${ic('chevL')}</button><strong style="min-width:130px;text-align:center">${fmtMonth(month)}</strong><button class="icon-btn" id="m-next" ${month >= thisMonth() ? 'disabled style="opacity:.3"' : ''}>${ic('chevR')}</button></div>`) + `
+  ${d.accounts.some(a => SAMPLE_ACCOUNTS.includes(a.name)) ? `<div class="banner info-b">${svgIcon('sparkles', 20)}<div class="grow"><strong>You're viewing sample data.</strong> Explore freely, then remove it to start with your own numbers.</div><button class="btn sm" id="rm-sample-d">Remove sample data</button></div>` : ''}
   ${alertBanner}
   <div class="grid g-4">
     <div class="card stat hero"><div class="label">Net worth</div><div class="value num">${money(d.netWorth)}</div><div class="hint">${money(d.assets, { whole: true })} assets · ${money(d.liabilities, { whole: true })} owed</div></div>
@@ -288,17 +382,18 @@ views.dashboard = async el => {
           ${d.byCategory.length ? `<div class="chart-box sm"><canvas id="c-cat"></canvas></div><div class="list" style="margin-top:10px">${d.byCategory.slice(0, 5).map(c => `<div class="row between" style="padding:5px 0;font-size:14px"><span class="row" style="gap:8px"><i style="width:10px;height:10px;border-radius:3px;background:${c.color}"></i>${esc(c.name)}</span><span class="num">${money(c.total, { whole: true })} <span class="faint">${Math.round(c.total / catTotal * 100)}%</span></span></div>`).join('')}</div>` : emptyState('🧾', 'No spending this month')}
         </div>
         <div class="card"><div class="card-head"><h3>Budgets</h3><a href="#/budgets" class="btn sm ghost">Manage</a></div>
-          ${d.budgets.length ? d.budgets.slice(0, 6).map(b => `<div style="margin-bottom:13px"><div class="row between" style="font-size:14px;margin-bottom:6px"><span>${esc(b.icon)} ${esc(b.category_name)}</span><span class="num ${b.pct > 100 ? 'neg' : 'muted'}">${money(b.spent, { whole: true })} / ${money(b.amount, { whole: true })}</span></div>${progressBar(b.pct)}</div>`).join('') : emptyState('🎯', 'No budgets yet', '<a class="btn sm" href="#/budgets">Set a budget</a>')}
+          ${d.budgets.length ? d.budgets.slice(0, 6).map(b => `<div style="margin-bottom:13px"><div class="row between" style="font-size:14px;margin-bottom:6px"><span class="row" style="gap:6px">${catIcon(b.icon)} ${esc(b.category_name)}</span><span class="num ${b.pct > 100 ? 'neg' : 'muted'}">${money(b.spent, { whole: true })} / ${money(b.amount, { whole: true })}</span></div>${progressBar(b.pct)}</div>`).join('') : emptyState('🎯', 'No budgets yet', '<a class="btn sm" href="#/budgets">Set a budget</a>')}
         </div>
       </div>
       <div class="card"><div class="card-head"><h3>Recent transactions</h3><a href="#/transactions" class="btn sm ghost">View all</a></div><div class="list" id="recent">${d.recent.map(t => txRow(t)).join('') || emptyState('📭', 'No transactions yet')}</div></div>
     </div>
     <div class="stack">
-      <div class="card"><div class="card-head"><h3>Accounts</h3><a href="#/accounts" class="btn sm ghost">Manage</a></div><div class="list">${d.accounts.map(a => `<div class="item"><div class="badge-ic" style="background:${a.color}1f">${ACCOUNT_ICONS[a.type] || '💼'}</div><div class="grow"><div class="title">${esc(a.name)}</div><div class="meta">${ACCOUNT_TYPES[a.type] || a.type}</div></div><div class="amt num ${a.balance < 0 ? 'neg' : ''}">${money(a.balance)}</div></div>`).join('')}</div></div>
+      <div class="card"><div class="card-head"><h3>Accounts</h3><a href="#/accounts" class="btn sm ghost">Manage</a></div><div class="list">${d.accounts.map(a => `<div class="item"><div class="badge-ic" style="background:${a.color}1a;color:${a.color}">${svgIcon(ACCOUNT_ICONS[a.type] || 'briefcase', 19)}</div><div class="grow"><div class="title">${esc(a.name)}</div><div class="meta">${ACCOUNT_TYPES[a.type] || a.type}</div></div><div class="amt num ${a.balance < 0 ? 'neg' : ''}">${money(a.balance)}</div></div>`).join('')}</div></div>
       <div class="card"><div class="card-head"><h3>Upcoming bills · 30 days</h3><a href="#/bills" class="btn sm ghost">All bills</a></div><div class="list">${d.upcoming.map(b => { const n = daysUntil(b.next_due); return `<div class="item">${catBadge(b.icon || '🧾', b.color)}<div class="grow"><div class="title">${esc(b.name)}</div><div class="meta">${fmtDate(b.next_due)}</div></div><div style="text-align:right"><div class="amt num">${money(b.amount)}</div><span class="tag ${n < 0 ? 'red' : n <= 3 ? 'amber' : ''}">${n < 0 ? `${-n}d overdue` : n === 0 ? 'Today' : `in ${n}d`}</span></div></div>`; }).join('') || emptyState('✅', 'Nothing due soon')}</div></div>
       <div class="card"><div class="card-head"><h3>Savings goals</h3><a href="#/goals" class="btn sm ghost">All goals</a></div>${d.goals.map(g => { const p = Math.round(g.saved / g.target * 100); return `<div style="margin-bottom:14px"><div class="row between" style="font-size:14px;margin-bottom:6px"><strong>${esc(g.name)}</strong><span class="muted num">${p}%</span></div>${progressBar(p, g.color)}<div class="faint num" style="font-size:12.5px;margin-top:4px">${money(g.saved, { whole: true })} of ${money(g.target, { whole: true })}</div></div>`; }).join('') || emptyState('🐖', 'No goals yet', '<a class="btn sm" href="#/goals">Create a goal</a>')}</div>
     </div>
   </div>`;
+  const rmS = $('#rm-sample-d', el); if (rmS) rmS.onclick = () => removeSampleData();
   cashflowChart($('#c-flow', el), d.flow);
   if (d.byCategory.length) donutChart($('#c-cat', el), d.byCategory);
   bindTxRows($('#recent', el), d.recent);
@@ -362,7 +457,7 @@ views.accounts = async el => {
   const card = a => {
     const used = a.type === 'credit' && a.credit_limit ? Math.round(Math.max(0, -a.balance) / a.credit_limit * 100) : null;
     return `<div class="card click" data-acc="${a.id}" style="cursor:pointer;border-top:4px solid ${a.color}">
-      <div class="row between"><div class="row"><div class="badge-ic" style="background:${a.color}1f">${ACCOUNT_ICONS[a.type] || '💼'}</div><div><div style="font-weight:600">${esc(a.name)}</div><div class="muted" style="font-size:13px">${ACCOUNT_TYPES[a.type] || a.type}${a.archived ? ' · archived' : ''}</div></div></div><button class="icon-btn" data-edit="${a.id}">${ic('edit')}</button></div>
+      <div class="row between"><div class="row"><div class="badge-ic" style="background:${a.color}1a;color:${a.color}">${svgIcon(ACCOUNT_ICONS[a.type] || 'briefcase', 19)}</div><div><div style="font-weight:600">${esc(a.name)}</div><div class="muted" style="font-size:13px">${ACCOUNT_TYPES[a.type] || a.type}${a.archived ? ' · archived' : ''}</div></div></div><button class="icon-btn" data-edit="${a.id}">${ic('edit')}</button></div>
       <div class="num ${a.balance < 0 ? 'neg' : ''}" style="font-size:24px;font-weight:700;margin-top:16px">${money(a.balance)}</div>
       ${used !== null ? `<div style="margin-top:10px">${progressBar(used)}<div class="faint" style="font-size:12.5px;margin-top:4px">${used}% of ${money(a.credit_limit, { whole: true })} limit used</div></div>` : ''}
       <div class="row" style="margin-top:14px;gap:6px"><button class="btn sm" data-q="expense" data-a="${a.id}">− Expense</button><button class="btn sm" data-q="income" data-a="${a.id}">+ Income</button><button class="btn sm" data-q="transfer" data-a="${a.id}">⇄</button></div>
@@ -380,7 +475,7 @@ function accountModal(a = null) {
   modal({
     title: a ? 'Edit account' : 'New account',
     body: `<div class="field"><label>Name</label><input class="input" name="name" value="${esc(a?.name || '')}" required placeholder="e.g. Al Rajhi Current"></div>
-      <div class="form-row"><div class="field"><label>Type</label><select class="input" name="type">${Object.entries(ACCOUNT_TYPES).map(([k, l]) => opt(k, `${ACCOUNT_ICONS[k]} ${l}`, a?.type || 'bank')).join('')}</select></div>
+      <div class="form-row"><div class="field"><label>Type</label><select class="input" name="type">${Object.entries(ACCOUNT_TYPES).map(([k, l]) => opt(k, l, a?.type || 'bank')).join('')}</select></div>
       <div class="field"><label>Colour</label><input class="input" type="color" name="color" value="${esc(a?.color || '#0f766e')}" style="padding:4px"></div></div>
       <div class="form-row"><div class="field"><label>Opening balance</label><input class="input num" type="number" step="0.01" name="opening_balance" value="${esc(a?.opening_balance ?? 0)}"><span class="faint" style="font-size:12px">Use a negative number for money owed on a card.</span></div>
       <div class="field"><label>Credit limit (cards)</label><input class="input num" type="number" step="0.01" name="credit_limit" value="${esc(a?.credit_limit ?? '')}" placeholder="Optional"></div></div>
@@ -491,11 +586,11 @@ views.bills = async el => {
     $('#c-next', body).onclick = () => { S.billCalMonth = shiftMonth(m, 1); route(); };
     $$('[data-day]', body).forEach(c => c.onclick = () => {
       const list = occ[c.dataset.day]; if (!list) return;
-      modal({ title: fmtDate(c.dataset.day), foot: false, body: `<div class="list">${list.map(x => x.p ? `<div class="item">${catBadge('✓', '#059669')}<div class="grow"><div class="title">${esc(x.p.bill_name)}</div><div class="meta">Paid from ${esc(x.p.account_name)}</div></div><div class="amt num">${money(x.p.amount)}</div></div>` : `<div class="item">${catBadge(x.b.icon || '🧾', x.b.color)}<div class="grow"><div class="title">${esc(x.b.name)}</div><div class="meta">${FREQ_LABEL[x.b.frequency]}${x.b.autopay ? ' · Auto-pay' : ''}</div></div><div class="amt num">${money(x.b.amount)}</div></div>`).join('')}</div>` });
+      modal({ title: fmtDate(c.dataset.day), foot: false, body: `<div class="list">${list.map(x => x.p ? `<div class="item">${catBadge('checkCircle', '#059669')}<div class="grow"><div class="title">${esc(x.p.bill_name)}</div><div class="meta">Paid from ${esc(x.p.account_name)}</div></div><div class="amt num">${money(x.p.amount)}</div></div>` : `<div class="item">${catBadge(x.b.icon || '🧾', x.b.color)}<div class="grow"><div class="title">${esc(x.b.name)}</div><div class="meta">${FREQ_LABEL[x.b.frequency]}${x.b.autopay ? ' · Auto-pay' : ''}</div></div><div class="amt num">${money(x.b.amount)}</div></div>`).join('')}</div>` });
     });
   } else if (tab === 'history') {
     const byMonth = {}; payments.forEach(p => (byMonth[p.date.slice(0, 7)] = byMonth[p.date.slice(0, 7)] || []).push(p));
-    body.innerHTML = `<div class="card">${payments.length ? Object.entries(byMonth).map(([mm, ps]) => `<div class="group-title">${fmtMonth(mm)} <span class="faint num">· ${money(sum(ps))}</span></div><div class="list">${ps.map(p => `<div class="item">${catBadge(p.category_icon || '🧾', p.category_color)}<div class="grow"><div class="title">${esc(p.bill_name)} ${p.note && p.note.startsWith('Auto-pay') ? '<span class="tag green">Auto</span>' : ''}</div><div class="meta">${fmtDate(p.date)} · ${esc(p.account_name)}${p.note ? ` · ${esc(p.note.split('·')[1] || '').trim()}` : ''}</div></div><div class="amt num">−${money(p.amount)}</div></div>`).join('')}</div>`).join('') : emptyState('🧾', 'No bill payments recorded in the last 12 months.')}</div>`;
+    body.innerHTML = `<div class="card">${payments.length ? Object.entries(byMonth).map(([mm, ps]) => `<div class="group-title">${fmtMonth(mm)} <span class="faint num">· ${money(sum(ps))}</span></div><div class="list">${ps.map(p => `<div class="item">${catBadge(p.category_icon || 'receipt', p.category_color)}<div class="grow"><div class="title">${esc(p.bill_name)} ${p.note && p.note.startsWith('Auto-pay') ? '<span class="tag green">Auto</span>' : ''}</div><div class="meta">${fmtDate(p.date)} · ${esc(p.account_name)}${p.note ? ` · ${esc(p.note.split('·')[1] || '').trim()}` : ''}</div></div><div class="amt num">−${money(p.amount)}</div></div>`).join('')}</div>`).join('') : emptyState('🧾', 'No bill payments recorded in the last 12 months.')}</div>`;
   }
 
   $('#add', el).onclick = () => billModal();
@@ -559,8 +654,8 @@ function billModal(b = null) {
 }
 
 // ================= notifications =================
-const SEV = { danger: ['var(--red)', '⚠️'], warning: ['var(--amber)', '⏰'], success: ['var(--green)', '✅'], info: ['var(--blue)', '🔔'] };
-const TYPE_ICON = { bill_due: '🧾', bill_overdue: '⚠️', bill_autopaid: '🔁', budget: '🎯', low_balance: '🏦', large_tx: '💸', goal: '🐖', debt: '🤝', system: '🔔' };
+const SEV = { danger: ['var(--red)', 'alertTri'], warning: ['var(--amber)', 'bellIcon'], success: ['var(--green)', 'checkCircle'], info: ['var(--blue)', 'bellIcon'] };
+const TYPE_ICON = { bill_due: 'receipt', bill_overdue: 'alertTri', bill_autopaid: 'repeat', budget: 'target', low_balance: 'landmark', large_tx: 'trendingDown', goal: 'piggy', debt: 'users', system: 'bellIcon', zakat: 'moonIcon' };
 const timeAgo = ts => { const s = (Date.now() - Date.parse(ts.replace(' ', 'T') + 'Z')) / 1000; if (s < 60) return 'just now'; if (s < 3600) return `${Math.floor(s / 60)}m ago`; if (s < 86400) return `${Math.floor(s / 3600)}h ago`; if (s < 604800) return `${Math.floor(s / 86400)}d ago`; return new Date(ts.replace(' ', 'T') + 'Z').toLocaleDateString(); };
 
 views.notifications = async el => {
@@ -575,7 +670,7 @@ views.notifications = async el => {
     const bill = n.ref_type === 'bill' ? bills.find(b => b.id === n.ref_id) : null;
     const stillDue = bill && !n.read && bill.active;
     return `<div class="notif ${n.read ? '' : 'unread'}" data-n="${n.id}" style="--sev:${SEV[n.severity]?.[0] || 'var(--blue)'}">
-      <div class="notif-ic">${TYPE_ICON[n.type] || SEV[n.severity]?.[1] || '🔔'}</div>
+      <div class="notif-ic">${svgIcon(TYPE_ICON[n.type] || SEV[n.severity]?.[1] || 'bellIcon', 19)}</div>
       <div class="grow"><div class="row between" style="align-items:flex-start"><div class="title">${esc(n.title)}</div><span class="faint" style="font-size:12px;white-space:nowrap">${timeAgo(n.created_at)}</span></div>
         <div class="meta" style="white-space:normal">${esc(n.body || '')}</div>
         <div class="row wrap" style="gap:6px;margin-top:8px">
@@ -612,7 +707,7 @@ async function pollNotifications() {
       localStorage.setItem(key, latest);
       const { rows } = await api('GET', `/notifications?after=${seen}&limit=5`);
       rows.reverse().forEach(n => {
-        toast(`🔔 ${n.title}`);
+        toast(n.title);
         if (!IS_ELECTRON && S.notifDesktop !== false && 'Notification' in window && Notification.permission === 'granted') {
           navigator.serviceWorker?.getRegistration().then(reg => {
             const opts = { body: n.body || '', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: n.ref_key || 'md-' + n.id, data: { url: '/#/' + (n.link || 'notifications') } };
@@ -650,7 +745,7 @@ views.goals = async el => {
         <div class="row" style="gap:18px;margin:16px 0">
           <div style="width:84px;height:84px;border-radius:50%;background:conic-gradient(${g.color} ${Math.min(100, p) * 3.6}deg, var(--surface-2) 0);display:grid;place-items:center;flex:none"><div style="width:66px;height:66px;border-radius:50%;background:var(--surface);display:grid;place-items:center;font-weight:700">${p}%</div></div>
           <div><div class="num" style="font-size:20px;font-weight:700">${money(g.saved, { whole: true })}</div><div class="muted num" style="font-size:13px">of ${money(g.target, { whole: true })}</div>
-          ${p >= 100 ? '<span class="tag green" style="margin-top:6px">🎉 Reached</span>' : g.deadline ? `<div class="faint" style="font-size:12.5px;margin-top:6px">${days < 0 ? 'Deadline passed' : `${money(left / months, { whole: true })}/month to hit ${fmtDate(g.deadline)}`}</div>` : ''}</div>
+          ${p >= 100 ? '<span class="tag green" style="margin-top:6px">Goal reached</span>' : g.deadline ? `<div class="faint" style="font-size:12.5px;margin-top:6px">${days < 0 ? 'Deadline passed' : `${money(left / months, { whole: true })}/month to hit ${fmtDate(g.deadline)}`}</div>` : ''}</div>
         </div>
         <div class="row" style="gap:8px"><button class="btn sm primary" data-add="${g.id}">+ Add money</button><button class="btn sm" data-wd="${g.id}">Withdraw</button></div>
       </div>`; }).join('')}</div>` : `<div class="card">${emptyState('🐖', 'Create goals like an emergency fund, a trip or a new car and track your progress.')}</div>`);
@@ -718,7 +813,7 @@ function debtModal(d = null) {
 views.reports = async el => {
   const r0 = S.reportRange || { from: shiftMonth(thisMonth(), -11) + '-01', to: today() };
   const r = await api('GET', `/reports?from=${r0.from}&to=${r0.to}`);
-  const catTable = (rows, total) => rows.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Category</th><th class="r">Count</th><th class="r">Total</th><th class="r">Share</th></tr></thead><tbody>${rows.map(c => `<tr><td>${esc(c.icon)} ${esc(c.name)}</td><td class="r num">${c.count}</td><td class="r num">${money(c.total)}</td><td class="r num">${Math.round(c.total / (total || 1) * 100)}%</td></tr>`).join('')}</tbody></table></div>` : emptyState('📊', 'No data in this period');
+  const catTable = (rows, total) => rows.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Category</th><th class="r">Count</th><th class="r">Total</th><th class="r">Share</th></tr></thead><tbody>${rows.map(c => `<tr><td><span class="row" style="gap:8px">${catIcon(c.icon, 15)} ${esc(c.name)}</span></td><td class="r num">${c.count}</td><td class="r num">${money(c.total)}</td><td class="r num">${Math.round(c.total / (total || 1) * 100)}%</td></tr>`).join('')}</tbody></table></div>` : emptyState('📊', 'No data in this period');
   el.innerHTML = topbar('Reports', `${fmtDate(r.from)} – ${fmtDate(r.to)}`,
     `<div class="row wrap"><input class="input" type="date" id="r-from" value="${r.from}" style="width:auto"><input class="input" type="date" id="r-to" value="${r.to}" style="width:auto"><button class="btn" id="r-csv">${ic('download')}<span class="hide-sm">CSV</span></button></div>`) + `
   <div class="grid g-4">
@@ -766,6 +861,12 @@ views.settings = async el => {
         <div class="row wrap"><button class="btn" id="bk">${ic('download')}Backup (JSON)</button><label class="btn">${ic('upload')}Restore<input type="file" id="rs" accept=".json" hidden></label><button class="btn" id="csv-out">${ic('download')}Export CSV</button><button class="btn" id="csv-in">${ic('upload')}Import CSV</button></div>
         <div class="row wrap" style="margin-top:12px"><button class="btn sm" id="demo">Load sample data</button></div>
       </div>
+      <div class="card danger-zone"><div class="card-head"><h3 class="row" style="gap:8px">${svgIcon('alertTri', 17)} Reset & clean up</h3></div>
+        <div class="channel"><div class="grow"><strong>Remove sample data</strong><div class="faint" style="font-size:12px">Deletes only the demo accounts, transactions, bills, goals, debts and budgets. Your own entries stay.</div></div><button type="button" class="btn sm" id="rm-sample">Remove</button></div>
+        <div class="channel"><div class="grow"><strong>Reset all data</strong><div class="faint" style="font-size:12px">Start fresh: deletes every account, transaction, budget, bill, goal, debt and plan setting. Your login stays.</div></div><button type="button" class="btn sm danger" id="reset-all">Reset</button></div>
+        <div class="channel" style="border-bottom:none"><div class="grow"><strong>Delete my account</strong><div class="faint" style="font-size:12px">Permanently removes this profile and all its data${window.MD_OFFLINE ? ' from this device' : ''}.</div></div><button type="button" class="btn sm danger" id="del-acc">Delete</button></div>
+        <div class="faint" style="font-size:12px;margin-top:8px">Tip: make a Backup first — you can restore it at any time.</div>
+      </div>
     </div>
     <div class="card"><div class="card-head"><h3>Categories</h3><button class="btn sm primary" id="add-cat">${ic('plus')}Add</button></div>
       ${['expense', 'income'].map(k => `<div class="faint" style="font-size:12px;font-weight:600;letter-spacing:.05em;margin:10px 0 4px">${k.toUpperCase()}</div><div class="list">${S.categories.filter(c => c.kind === k).map(c => `<div class="item click" data-cat="${c.id}">${catBadge(c.icon, c.color)}<div class="grow title">${esc(c.name)}</div>${ic('edit', 'ic-sm faint')}</div>`).join('')}</div>`).join('')}
@@ -784,6 +885,13 @@ views.settings = async el => {
   $('#csv-in', el).onclick = importModal;
   $('#demo', el).onclick = guard(async () => { if (confirm('Add sample accounts, transactions, budgets, bills, goals and debts?')) { await api('POST', '/demo'); toast('Sample data loaded'); location.hash = '#/dashboard'; } });
   $('#add-cat', el).onclick = () => categoryModal();
+  $('#rm-sample', el).onclick = () => removeSampleData();
+  $('#reset-all', el).onclick = () => modal({ title: 'Reset all data', submitLabel: 'Reset everything',
+    body: `<p class="muted" style="margin-top:0">This permanently deletes all accounts, transactions, budgets, bills, goals, debts, notifications and plan settings, and restores the default categories. Your sign-in stays.</p><div class="field"><label>Type <strong>RESET</strong> to confirm</label><input class="input" name="confirm" autocomplete="off" required></div>`,
+    onSubmit: async d => { if (d.confirm !== 'RESET') throw new Error('Type RESET in capital letters to confirm'); await api('POST', '/reset', { mode: 'all', confirm: 'RESET' }); toast('All data has been reset'); S.dashMonth = null; S.txFilter = null; location.hash = '#/dashboard'; } });
+  $('#del-acc', el).onclick = () => modal({ title: 'Delete my account', submitLabel: 'Delete permanently',
+    body: `<p class="muted" style="margin-top:0">This removes your profile <strong>${esc(S.user.email)}</strong> and all of its data. This cannot be undone.</p><div class="field"><label>Enter your password to confirm</label><input class="input" type="password" name="password" required autocomplete="current-password"></div>`,
+    onSubmit: async d => { await api('DELETE', '/me', { password: d.password }); toast('Account deleted'); logout(); return true; } });
   renderNotifSettings(el);
   $$('[data-cat]', el).forEach(r => r.onclick = () => categoryModal(S.categories.find(c => c.id === +r.dataset.cat)));
 };
@@ -839,8 +947,10 @@ function categoryModal(c = null) {
     title: c ? 'Edit category' : 'New category',
     body: `<div class="form-row"><div class="field"><label>Name</label><input class="input" name="name" value="${esc(c?.name || '')}" required></div>
       <div class="field"><label>Type</label><select class="input" name="kind">${opt('expense', 'Expense', c?.kind || 'expense')}${opt('income', 'Income', c?.kind)}</select></div></div>
-      <div class="form-row"><div class="field"><label>Icon (emoji)</label><input class="input" name="icon" value="${esc(c?.icon || '•')}" maxlength="4"></div>
-      <div class="field"><label>Colour</label><input class="input" type="color" name="color" value="${esc(c?.color || '#64748b')}" style="padding:4px"></div></div>`,
+      <div class="field"><label>Colour</label><input class="input" type="color" name="color" value="${esc(c?.color || '#64748b')}" style="padding:4px;max-width:120px"></div>
+      <input type="hidden" name="icon" value="${esc(iconKey(c?.icon) || 'tagIcon')}">
+      <div class="field"><label>Icon</label><div class="icon-picker">${PICKER_ICONS.map(k => `<button type="button" data-ico="${k}" class="${(iconKey(c?.icon) || 'tagIcon') === k ? 'on' : ''}" title="${k}">${svgIcon(k, 20)}</button>`).join('')}</div></div>`,
+    onOpen: f => { const sync = () => f.style.setProperty('--pick', $('[name=color]', f).value); sync(); $('[name=color]', f).oninput = sync; $$('[data-ico]', f).forEach(b => b.onclick = () => { $$('[data-ico]', f).forEach(x => x.classList.toggle('on', x === b)); $('[name=icon]', f).value = b.dataset.ico; }); },
     onSubmit: async d => { await api(c ? 'PUT' : 'POST', c ? `/categories/${c.id}` : '/categories', d); toast('Category saved'); },
     onDelete: c ? () => api('DELETE', `/categories/${c.id}`) : null
   });
@@ -1035,7 +1145,7 @@ PLAN_RENDER.overview = root => {
         ${m.shortfall > 1 ? `<div class="faint" style="font-size:12.5px;margin-top:8px">Shortfall of ${money(m.shortfall, { whole: true })}/month to fully fund every priority — later steps will catch up as earlier ones complete.</div>` : ''}`}
       </div>
       <div class="card"><div class="card-head"><h3>Goals feasibility</h3><a class="btn sm ghost" href="#/goals">Goals</a></div>
-        ${m.goals.length ? m.goals.map(g => `<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--border);font-size:14px"><div><strong>${esc(g.name)}</strong><div class="faint" style="font-size:12px">${g.done ? 'Reached 🎉' : `${money(g.left, { whole: true })} left · ${g.months} months`}</div></div><div class="num" style="text-align:right">${g.done ? '' : `${money(g.monthly, { whole: true })}/mo`}</div></div>`).join('') + `<div class="row between" style="padding-top:10px;font-size:14px"><span class="muted">Total needed</span><strong class="num ${m.goalsMonthly > Math.max(0, m.surplus) ? 'neg' : 'pos'}">${money(m.goalsMonthly, { whole: true })}/mo</strong></div>` : emptyState('🐖', 'No goals yet', '<a class="btn sm" href="#/goals">Create a goal</a>')}
+        ${m.goals.length ? m.goals.map(g => `<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--border);font-size:14px"><div><strong>${esc(g.name)}</strong><div class="faint" style="font-size:12px">${g.done ? 'Reached' : `${money(g.left, { whole: true })} left · ${g.months} months`}</div></div><div class="num" style="text-align:right">${g.done ? '' : `${money(g.monthly, { whole: true })}/mo`}</div></div>`).join('') + `<div class="row between" style="padding-top:10px;font-size:14px"><span class="muted">Total needed</span><strong class="num ${m.goalsMonthly > Math.max(0, m.surplus) ? 'neg' : 'pos'}">${money(m.goalsMonthly, { whole: true })}/mo</strong></div>` : emptyState('🐖', 'No goals yet', '<a class="btn sm" href="#/goals">Create a goal</a>')}
       </div>
     </div>
   </div>
@@ -1062,10 +1172,10 @@ PLAN_RENDER.budget = root => {
     const topWants = m.cats.filter(c => c.bucket === 'wants').slice(0, 3);
     $('#b-res', root).innerHTML = `${sumRule !== 100 ? `<div class="banner warn">${ic('alert')}<div>Your rule adds up to ${sumRule}% — it should total 100%.</div></div>` : ''}
       <div class="grid g-3">${card('needs', 'Needs', '#0d9488')}${card('wants', 'Wants', '#ea580c')}${card('savings', 'Savings', '#2563eb')}</div>
-      ${act.wants > tgt.wants && topWants.length ? `<div class="card"><strong>💡 Where to cut</strong><div class="muted" style="font-size:13.5px;margin-top:4px">Reducing ${topWants.map(c => `${esc(c.name)} (${money(c.monthly, { whole: true })})`).join(', ')} by ${pct(act.wants - tgt.wants, topWants.reduce((s, c) => s + c.monthly, 0))}% would bring wants back to target.</div></div>` : ''}
+      ${act.wants > tgt.wants && topWants.length ? `<div class="card"><strong class="row" style="gap:6px">${svgIcon('lightbulb', 17)} Where to cut</strong><div class="muted" style="font-size:13.5px;margin-top:4px">Reducing ${topWants.map(c => `${esc(c.name)} (${money(c.monthly, { whole: true })})`).join(', ')} by ${pct(act.wants - tgt.wants, topWants.reduce((s, c) => s + c.monthly, 0))}% would bring wants back to target.</div></div>` : ''}
       <div class="card"><div class="card-head"><h3>Classify categories & set budgets</h3><button class="btn sm primary" id="auto-b">${ic('check')}Create suggested budgets</button></div>
         <div class="table-wrap"><table class="tbl"><thead><tr><th>Category</th><th>Bucket</th><th class="r">Avg / month</th><th class="r">Suggested budget</th></tr></thead><tbody>
-        ${m.cats.map(c => { const bk = c.bucket; const scale = bk === 'savings' ? 1 : act[bk] > tgt[bk] ? tgt[bk] / act[bk] : 1; c.suggest = Math.ceil(c.monthly * scale / 10) * 10; return `<tr><td>${esc(c.icon)} ${esc(c.name)}</td><td><select class="input" data-cat="${c.id}" style="min-height:32px;padding:4px 8px;width:auto">${['needs', 'wants', 'savings'].map(b => `<option value="${b}" ${bk === b ? 'selected' : ''}>${b[0].toUpperCase() + b.slice(1)}</option>`).join('')}</select></td><td class="r num">${money(c.monthly, { whole: true })}</td><td class="r num ${c.suggest < c.monthly ? 'neg' : ''}">${money(c.suggest, { whole: true })}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">No spending recorded yet.</td></tr>'}
+        ${m.cats.map(c => { const bk = c.bucket; const scale = bk === 'savings' ? 1 : act[bk] > tgt[bk] ? tgt[bk] / act[bk] : 1; c.suggest = Math.ceil(c.monthly * scale / 10) * 10; return `<tr><td><span class="row" style="gap:8px">${catIcon(c.icon, 15)} ${esc(c.name)}</span></td><td><select class="input" data-cat="${c.id}" style="min-height:32px;padding:4px 8px;width:auto">${['needs', 'wants', 'savings'].map(b => `<option value="${b}" ${bk === b ? 'selected' : ''}>${b[0].toUpperCase() + b.slice(1)}</option>`).join('')}</select></td><td class="r num">${money(c.monthly, { whole: true })}</td><td class="r num ${c.suggest < c.monthly ? 'neg' : ''}">${money(c.suggest, { whole: true })}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">No spending recorded yet.</td></tr>'}
         </tbody></table></div><div class="faint" style="font-size:12px;margin-top:8px">Suggested budgets scale each bucket down to its target when you're over. Creating them overwrites existing budgets for these categories.</div></div>`;
     $$('[data-cat]', root).forEach(s => s.onchange = () => { const map = { ...S.plan.profile.category_map, [s.dataset.cat]: s.value }; savePlan({ category_map: map }); draw(); });
     $('#auto-b', root).onclick = guard(async () => {
