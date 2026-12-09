@@ -481,6 +481,24 @@ const removeSampleData = guard(async () => {
   toast(`Sample data removed (${r.removed.transactions} transactions, ${r.removed.accounts} accounts)`);
   S.dashMonth = null; S.txFilter = null; location.hash = '#/dashboard'; route();
 });
+// ---- per-currency cards (not converted) vs combined ----
+const curMode = () => { try { return localStorage.getItem('md-cur-mode') || 'split'; } catch { return 'split'; } };
+const curModeSwitch = () => `<div class="row between wrap cur-switch-row"><span class="muted" style="font-size:13px">Totals</span><div class="seg cur-switch">
+  <button type="button" data-cm="split" class="${curMode() === 'split' ? 'on' : ''}">By currency</button>
+  <button type="button" data-cm="combined" class="${curMode() === 'combined' ? 'on' : ''}">Combined in ${esc(S.user.currency)}</button></div></div>`;
+document.addEventListener('click', e => { const b = e.target.closest('[data-cm]'); if (!b) return; try { localStorage.setItem('md-cur-mode', b.dataset.cm); } catch {} route(); });
+function curCard(c, isMainCard) {
+  const m = n => money(n, { cur: c.currency, whole: true });
+  const diff = c.lastExpense ? Math.round((c.expense - c.lastExpense) / c.lastExpense * 100) : null;
+  return `<div class="card cur-card ${isMainCard ? 'main' : ''}">
+    <div class="cur-card-head"><span class="cur-badge">${esc(c.currency)}</span><div class="grow"><strong>${esc(CURRENCY_NAMES[c.currency] || c.currency)}</strong><div class="faint" style="font-size:12px">${c.accounts} account${c.accounts === 1 ? '' : 's'}${isMainCard ? ' · main currency' : ''}</div></div></div>
+    <div class="cur-grid">
+      <div class="cur-nw"><span>Net worth</span><strong class="num ${c.netWorth < 0 ? 'neg' : ''}">${money(c.netWorth, { cur: c.currency })}</strong><em>${money(c.assets, { cur: c.currency, whole: true })} assets · ${money(c.owed, { cur: c.currency, whole: true })} owed</em></div>
+      <div><span>Income</span><strong class="num pos">${m(c.income)}</strong></div>
+      <div><span>Expenses</span><strong class="num neg">${m(c.expense)}</strong><em>${diff === null ? '' : `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff)}% vs last month`}</em></div>
+      <div><span>Saved</span><strong class="num ${c.saved < 0 ? 'neg' : ''}">${m(c.saved)}</strong><em>${c.income ? `Savings rate ${c.savingsRate}%` : ''}</em></div>
+    </div></div>`;
+}
 async function renderHousehold(box, month) {
   if (!S.fx) S.fx = await api('GET', '/fx').catch(() => null);
   const profiles = getProfiles();
@@ -492,16 +510,25 @@ async function renderHousehold(box, month) {
   const ok = rows.filter(r => !r.err);
   const tot = k => ok.reduce((t, r) => t + conv(r.d[k], r.p.currency), 0);
   const initialsOf = n => (n || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  const curList = r => (r.d.byCurrency && r.d.byCurrency.length ? r.d.byCurrency : [{ currency: r.p.currency, netWorth: r.d.netWorth, income: r.d.income, expense: r.d.expense }]);
+  const split = curMode() === 'split';
+  const perCur = {};
+  ok.forEach(r => curList(r).forEach(c => { const t = perCur[c.currency] = perCur[c.currency] || { netWorth: 0, income: 0, expense: 0, members: new Set() }; t.netWorth += c.netWorth; t.income += c.income; t.expense += c.expense; t.members.add(r.p.name.split(' ')[0]); }));
+  const curOrder = Object.keys(perCur).sort((a, b) => (a === S.user.currency ? -1 : b === S.user.currency ? 1 : a.localeCompare(b)));
+  const totalsHtml = split ? `<div class="hh-curs">${curOrder.map(c => { const t = perCur[c]; const m = n => money(n, { cur: c, whole: true }); return `<div class="hh-cur"><div class="cur-card-head"><span class="cur-badge">${esc(c)}</span><div class="grow"><strong>${esc(CURRENCY_NAMES[c] || c)}</strong><div class="faint" style="font-size:12px">${esc([...t.members].join(', '))}</div></div></div>
+      <div class="hh-cur-figs"><div><span>Net worth</span><strong class="num">${money(t.netWorth, { cur: c })}</strong></div><div><span>Income</span><strong class="num pos">${m(t.income)}</strong></div><div><span>Spending</span><strong class="num neg">${m(t.expense)}</strong></div></div></div>`; }).join('')}</div>` : '';
   box.innerHTML = `<div class="card-head"><h3 class="row" style="gap:8px">${svgIcon('users', 18)} Household · ${fmtMonth(month)}</h3><button class="btn sm ghost" id="hh-manage">Manage users</button></div>
-    <div class="hh-total"><div><div class="muted" style="font-size:13px">Combined net worth</div><div class="num" style="font-size:26px;font-weight:800">${money(tot('netWorth'))}</div></div>
+    ${curOrder.length > 1 ? curModeSwitch() : ''}
+    ${split && curOrder.length > 1 ? totalsHtml : `<div class="hh-total"><div><div class="muted" style="font-size:13px">Combined net worth</div><div class="num" style="font-size:26px;font-weight:800">${money(tot('netWorth'))}</div></div>
       <div><div class="muted" style="font-size:13px">Income</div><div class="num pos" style="font-size:18px;font-weight:700">${money(tot('income'), { whole: true })}</div></div>
-      <div><div class="muted" style="font-size:13px">Spending</div><div class="num neg" style="font-size:18px;font-weight:700">${money(tot('expense'), { whole: true })}</div></div></div>
+      <div><div class="muted" style="font-size:13px">Spending</div><div class="num neg" style="font-size:18px;font-weight:700">${money(tot('expense'), { whole: true })}</div></div></div>`}
     <div class="hh-grid">${rows.map(r => r.err ? `<div class="hh-member"><div class="avatar">${esc(initialsOf(r.p.name))}</div><div class="grow"><div class="title">${esc(r.p.name)}</div><div class="meta">Sign in again to include this user</div></div></div>` : `
       <button class="hh-member ${r.p.id === S.user.id ? 'me' : ''}" data-hh="${r.p.id}" title="${r.p.id === S.user.id ? 'You' : 'Switch to ' + esc(r.p.name)}">
         <div class="avatar">${esc(initialsOf(r.p.name))}</div>
         <div class="grow" style="text-align:left;min-width:0"><div class="title">${esc(r.p.name)}${r.p.id === S.user.id ? ' <span class="faint">(you)</span>' : ''}</div>
-          <div class="meta num">Net worth ${money(r.d.netWorth, { cur: r.p.currency, whole: true })}${r.p.currency !== S.user.currency ? ` · ${approx(conv(r.d.netWorth, r.p.currency), r.p.currency)}` : ''}</div>
-          <div class="meta num"><span class="pos">+${money(r.d.income, { cur: r.p.currency, whole: true })}</span> · <span class="neg">−${money(r.d.expense, { cur: r.p.currency, whole: true })}</span></div></div>
+          ${split && curList(r).length > 1 ? curList(r).map(c => `<div class="meta num"><b>${esc(c.currency)}</b> ${money(c.netWorth, { cur: c.currency, whole: true })} · <span class="pos">+${money(c.income, { cur: c.currency, whole: true })}</span> <span class="neg">−${money(c.expense, { cur: c.currency, whole: true })}</span></div>`).join('') : `
+          <div class="meta num">Net worth ${money(r.d.netWorth, { cur: r.p.currency, whole: true })}${!split && r.p.currency !== S.user.currency ? ` · ${approx(conv(r.d.netWorth, r.p.currency), r.p.currency)}` : ''}</div>
+          <div class="meta num"><span class="pos">+${money(r.d.income, { cur: r.p.currency, whole: true })}</span> · <span class="neg">−${money(r.d.expense, { cur: r.p.currency, whole: true })}</span></div>`}</div>
       </button>`).join('')}</div>`;
   $('#hh-manage', box).onclick = profileMenu;
   $$('[data-hh]', box).forEach(b => b.onclick = () => { if (+b.dataset.hh !== S.user.id) switchProfile(+b.dataset.hh); });
@@ -555,13 +582,14 @@ views.dashboard = async el => {
   ${d.accounts.some(a => SAMPLE_ACCOUNTS.includes(a.name)) ? `<div class="banner info-b">${svgIcon('sparkles', 20)}<div class="grow"><strong>You're viewing sample data.</strong> Explore freely, then remove it to start with your own numbers.</div><button class="btn sm" id="rm-sample-d">Remove sample data</button></div>` : ''}
   ${alertBanner}
   ${getProfiles().length > 1 ? '<div id="household" class="card household" style="margin-bottom:16px"><div class="muted">Loading household…</div></div>' : ''}
-  <div class="grid g-4">
+  ${d.byCurrency && d.byCurrency.length > 1 ? curModeSwitch() : ''}
+  ${d.byCurrency && d.byCurrency.length > 1 && curMode() === 'split' ? `<div class="cur-cards">${d.byCurrency.map((c, i) => curCard(c, i === 0)).join('')}</div>` : `  <div class="grid g-4">
     <div class="card stat hero"><div class="label">Net worth</div><div class="value num">${money(d.netWorth)}</div><div class="hint">${money(d.assets, { whole: true })} assets · ${money(d.liabilities, { whole: true })} owed</div></div>
     <div class="card stat"><div class="label">Income</div><div class="value num pos">${money(d.income)}</div><div class="hint">${fmtMonth(month)}</div></div>
     <div class="card stat"><div class="label">Expenses</div><div class="value num neg">${money(d.expense)}</div><div class="hint">${diff === null ? `${money(d.dailyAvg)} / day` : `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff)}% vs last month`}</div></div>
     <div class="card stat"><div class="label">Saved this month</div><div class="value num ${d.income - d.expense >= 0 ? '' : 'neg'}">${money(d.income - d.expense)}</div><div class="hint">Savings rate ${d.savingsRate}%</div></div>
-  </div>
-  ${altCur ? altCurrencyCard(d, altCur, month) : ''}
+  </div>`}
+  ${altCur && !(d.byCurrency && d.byCurrency.length > 1 && curMode() === 'split') ? altCurrencyCard(d, altCur, month) : ''}
   <div class="grid g-main" style="margin-top:16px">
     <div class="stack">
       <div class="card"><div class="card-head"><h3>Cash flow · last 6 months</h3><a href="#/reports" class="btn sm ghost">Reports</a></div><div class="chart-box"><canvas id="c-flow"></canvas></div></div>

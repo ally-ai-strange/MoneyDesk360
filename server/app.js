@@ -476,7 +476,22 @@ function createApp({ jwtSecret }) {
     const goals = db.all('SELECT * FROM goals WHERE user_id=? ORDER BY deadline IS NULL, deadline LIMIT 4', [uid]);
     const daysInMonth = Number(end.slice(8)); const isCurrent = ym === today().slice(0, 7);
     const dayNow = isCurrent ? Number(today().slice(8)) : daysInMonth;
+    // the same figures kept in each currency's own money (no conversion)
+    const main = req.user.currency, byCur = {};
+    const slot = c => (byCur[c] = byCur[c] || { currency: c, assets: 0, owed: 0, income: 0, expense: 0, lastExpense: 0, accounts: 0 });
+    slot(main);
+    accounts.forEach(a => { const b = slot(a.currency); b.accounts++; if (a.balance >= 0) b.assets += a.balance; else b.owed -= a.balance; });
+    slot(main).assets += owed; slot(main).owed += owe; // debts & loans are recorded in the main currency
+    const curSum = (from, to) => db.all(`SELECT COALESCE(a.currency, ?) cur, COALESCE(SUM(CASE WHEN t.type='income' THEN t.amount END),0) inc, COALESCE(SUM(CASE WHEN t.type='expense' THEN t.amount END),0) exp
+      FROM transactions t LEFT JOIN accounts a ON a.id=t.account_id WHERE t.user_id=? AND t.date BETWEEN ? AND ? GROUP BY cur`, [main, uid, from, to]);
+    curSum(start, end).forEach(r => { const b = slot(r.cur); b.income += r.inc; b.expense += r.exp; });
+    if (months[4]) { const lr = monthRange(months[4]); curSum(lr.start, lr.end).forEach(r => { slot(r.cur).lastExpense += r.exp; }); }
+    const byCurrency = Object.values(byCur).map(b => ({ ...b, assets: round2(b.assets), owed: round2(b.owed), income: round2(b.income), expense: round2(b.expense), lastExpense: round2(b.lastExpense),
+      netWorth: round2(b.assets - b.owed), saved: round2(b.income - b.expense), savingsRate: b.income ? Math.round((b.income - b.expense) / b.income * 100) : 0 }))
+      .filter(b => b.currency === main || b.accounts || b.income || b.expense)
+      .sort((a, b) => (a.currency === main ? -1 : b.currency === main ? 1 : a.currency.localeCompare(b.currency)));
     return {
+      currency: main, byCurrency,
       month: ym,
       netWorth: round2(assets - liabilitiesAcc - owe + owed), assets: round2(assets + owed), liabilities: round2(liabilitiesAcc + owe),
       income: round2(m.inc), expense: round2(m.exp), savingsRate: m.inc ? Math.round(((m.inc - m.exp) / m.inc) * 100) : 0,
