@@ -1,6 +1,7 @@
 // Builds the offline app into www/ (used by the Android APK and by the installable offline web app)
 const fs = require('fs'), path = require('path'), esbuild = require('esbuild');
-const root = path.join(__dirname, '..'), out = path.join(root, 'www');
+const DEMO = process.argv.includes('--demo');
+const root = path.join(__dirname, '..'), out = path.join(root, DEMO ? 'www-demo' : 'www');
 const shim = n => path.join(__dirname, 'shims', n);
 
 fs.rmSync(out, { recursive: true, force: true });
@@ -28,6 +29,8 @@ esbuild.build({
   html = html.replace(/(href|src)="\//g, '$1="').replace('vendor/chart.js/chart.umd.js', 'vendor/chart.umd.js')
     .replace('<script src="js/app.js"></script>', '<script src="engine.js"></script>\n  <script src="js/app.js"></script>')
     .replace(/(src|href)="(css\/app\.css|js\/app\.js|engine\.js|vendor\/chart\.umd\.js)"/g, `$1="$2?v=${ver}"`);
+  if (DEMO) html = html.replace('<title>MoneyDesk 360</title>', '<title>MoneyDesk 360 Demo</title>\n  <meta name="claude:search" content="A live, clickable demo of MoneyDesk 360, a personal money management app. Browse a sample household with accounts in Saudi riyals, US dollars and Philippine pesos, budgets, bill reminders, savings goals, reports, a currency converter and a financial plan. Works like a budgeting app or personal finance dashboard.">')
+    .replace('<script src="engine.js', '<script>window.MD_DEMO = 1;</script>\n  <script src="engine.js').replace(/<link rel="manifest"[^>]*>\n?/, '');
   fs.writeFileSync(path.join(out, 'index.html'), html);
   let js = fs.readFileSync(path.join(out, 'js', 'app.js'), 'utf8');
   js = js.replace(/(["'(=])\/icons\//g, '$1icons/').replace("register('/sw.js')", "register('sw.js')").replace("location.hostname === 'localhost'", "location.hostname === 'localhost'");

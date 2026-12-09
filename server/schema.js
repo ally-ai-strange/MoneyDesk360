@@ -106,6 +106,14 @@ CREATE TABLE IF NOT EXISTS plan_profiles (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   json TEXT NOT NULL DEFAULT '{}'
 );
+CREATE TABLE IF NOT EXISTS fx_rates (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  per_usd REAL NOT NULL,
+  updated_at TEXT,
+  source TEXT,
+  PRIMARY KEY (user_id, code)
+);
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -125,6 +133,11 @@ const MIGRATIONS = [
   ['bills', 'payee', 'TEXT'],
   ['transactions', 'bill_id', 'INTEGER'],
   ['debts', 'min_payment', 'REAL'],
+  ['accounts', 'currency', 'TEXT'],
+  ['transactions', 'amount_main', 'REAL'],
+  ['transactions', 'to_amount', 'REAL'],
+  ['transactions', 'orig_currency', 'TEXT'],
+  ['transactions', 'orig_amount', 'REAL'],
 ];
 
 module.exports = { SCHEMA, MIGRATIONS };

@@ -12,10 +12,12 @@ const thisMonth = () => today().slice(0, 7);
 
 async function api(method, url, body, raw) {
   const opts = { method, headers: {} };
-  if (S.token) opts.headers.Authorization = 'Bearer ' + S.token;
+  const tok = (raw && typeof raw === 'object' && raw.token) || S.token;
+  if (raw && typeof raw === 'object') raw = raw.raw;
+  if (tok) opts.headers.Authorization = 'Bearer ' + tok;
   if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
   const res = await fetch('/api' + url, opts);
-  if (res.status === 401 && S.token) { logout(); throw new Error('Session expired – please sign in again'); }
+  if (res.status === 401 && S.token && tok === S.token) { logout(); throw new Error('Session expired – please sign in again'); }
   if (raw) return res;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Request failed');
@@ -23,11 +25,13 @@ async function api(method, url, body, raw) {
 }
 
 const money = (n, opts = {}) => {
-  const cur = S.user?.currency || 'SAR';
+  const cur = opts.cur || S.user?.currency || 'SAR';
   try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur, minimumFractionDigits: opts.whole ? 0 : 2, maximumFractionDigits: opts.whole ? 0 : 2 }).format(n || 0); }
   catch { return `${cur} ${(n || 0).toFixed(2)}`; }
 };
-const signed = (n, type) => type === 'income' ? `+${money(n)}` : type === 'expense' ? `−${money(n)}` : money(n);
+const signed = (n, type, cur) => type === 'income' ? `+${money(n, { cur })}` : type === 'expense' ? `−${money(n, { cur })}` : money(n, { cur });
+const isMain = cur => !cur || cur === S.user?.currency;
+const approx = (n, cur) => isMain(cur) ? '' : `≈ ${money(n, { whole: Math.abs(n) >= 1000 })}`;
 const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const fmtMonth = ym => new Date(ym + '-01T00:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 const shortMonth = ym => new Date(ym + '-01T00:00:00').toLocaleDateString(undefined, { month: 'short' });
@@ -57,7 +61,7 @@ const P = {
   plan: 'M9 20l-6-3V4l6 3 6-3 6 3v13l-6-3-6 3zM9 7v13M15 4v13',
   logout: 'M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9', check: 'M20 6L9 17l-5-5', tag: 'M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L2 12V2h10l8.6 8.6a2 2 0 010 2.8zM7 7h.01'
 };
-const ic = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${P[n]}"/></svg>`;
+const ic = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${P[n] ? `<path d="${P[n]}"/>` : (typeof I !== 'undefined' && I[n]) || ''}</svg>`;
 
 // ================= professional line-icon set (Lucide-style, ISC) =================
 const I = {
@@ -146,15 +150,48 @@ const catIcon = (k, size = 16) => { const key = iconKey(k); return key ? `<span 
 
 const NAV = [
   ['dashboard', 'Dashboard'], ['transactions', 'Transactions', 'tx'], ['accounts', 'Accounts'], ['budgets', 'Budgets'],
-  ['bills', 'Bills & Payments'], ['notifications', 'Notifications', 'bell'], ['goals', 'Savings Goals'], ['debts', 'Debts & Loans'], ['reports', 'Reports'], ['plan', 'Financial Plan'], ['settings', 'Settings']
+  ['bills', 'Bills & Payments'], ['notifications', 'Notifications', 'bell'], ['goals', 'Savings Goals'], ['debts', 'Debts & Loans'], ['reports', 'Reports'], ['plan', 'Financial Plan'], ['currency', 'Currency Converter', 'coins'], ['settings', 'Settings']
 ];
 const ACCOUNT_TYPES = { bank: 'Bank account', cash: 'Cash', savings: 'Savings', credit: 'Credit card', wallet: 'E-wallet', investment: 'Investment', other: 'Other' };
 const ACCOUNT_ICONS = { bank: 'landmark', cash: 'banknote', savings: 'piggy', credit: 'card', wallet: 'phone', investment: 'chart', other: 'briefcase' };
+const CURRENCY_NAMES = { SAR: 'Saudi Riyal', USD: 'US Dollar', PHP: 'Philippine Peso', AED: 'UAE Dirham', QAR: 'Qatari Riyal', KWD: 'Kuwaiti Dinar', BHD: 'Bahraini Dinar', OMR: 'Omani Rial', EGP: 'Egyptian Pound', EUR: 'Euro', GBP: 'British Pound', INR: 'Indian Rupee', PKR: 'Pakistani Rupee', JPY: 'Japanese Yen', CNY: 'Chinese Yuan', AUD: 'Australian Dollar', CAD: 'Canadian Dollar', SGD: 'Singapore Dollar', MYR: 'Malaysian Ringgit', IDR: 'Indonesian Rupiah', TRY: 'Turkish Lira', ZAR: 'South African Rand', NGN: 'Nigerian Naira' };
+const curLabel = c => `${c} — ${CURRENCY_NAMES[c] || c}`;
+const currencyOptions = sel => CURRENCIES.map(c => opt(c, curLabel(c), sel)).join('');
 const CURRENCIES = ['SAR', 'AED', 'QAR', 'KWD', 'BHD', 'OMR', 'EGP', 'USD', 'EUR', 'GBP', 'PHP', 'INR', 'PKR', 'JPY', 'CNY', 'AUD', 'CAD', 'SGD', 'MYR', 'IDR', 'TRY', 'ZAR', 'NGN'];
 
 // ================= auth =================
-function saveSession(d) { S.token = d.token; S.user = d.user; localStorage.setItem('md-token', d.token); localStorage.setItem('md-user', JSON.stringify(d.user)); }
-function logout() { S.token = null; S.user = null; localStorage.removeItem('md-token'); localStorage.removeItem('md-user'); location.hash = '#/login'; render(); }
+// ---- several users on one device: each keeps its own data; switch without signing out ----
+const getProfiles = () => { try { return JSON.parse(localStorage.getItem('md-profiles') || '[]'); } catch { return []; } };
+const setProfiles = list => localStorage.setItem('md-profiles', JSON.stringify(list));
+function rememberProfile(token, user) { const list = getProfiles().filter(p => p.id !== user.id); list.push({ id: user.id, name: user.name, email: user.email, currency: user.currency, token }); setProfiles(list); }
+function saveSession(d) { S.token = d.token; S.user = d.user; localStorage.setItem('md-token', d.token); localStorage.setItem('md-user', JSON.stringify(d.user)); rememberProfile(d.token, d.user); }
+function clearViewState() { S.dashMonth = S.txFilter = S.budgetMonth = S.reportRange = S.plan = S.fx = null; S.accounts = []; S.categories = []; S.unread = 0; }
+function switchProfile(id) {
+  const p = getProfiles().find(x => x.id === id); if (!p) return;
+  closeModal(); clearViewState();
+  saveSession({ token: p.token, user: { id: p.id, name: p.name, email: p.email, currency: p.currency } });
+  api('GET', '/me').then(u => { S.user = u; localStorage.setItem('md-user', JSON.stringify(u)); rememberProfile(S.token, u); }).catch(() => {});
+  toast(`Switched to ${p.name}`); location.hash = '#/dashboard'; route(); setTimeout(pollNotifications, 600);
+}
+function addAnotherUser() { closeModal(); S.addingProfile = true; renderAuth('login'); }
+function logout() {
+  const cur = S.user && S.user.id; const rest = getProfiles().filter(p => p.id !== cur); setProfiles(rest);
+  if (rest.length) return switchProfile(rest[rest.length - 1].id);
+  S.token = null; S.user = null; clearViewState(); localStorage.removeItem('md-token'); localStorage.removeItem('md-user'); location.hash = '#/login'; render();
+}
+function profileMenu() {
+  const list = getProfiles(); const me = S.user.id;
+  const initialsOf = n => (n || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  modal({ title: 'Users on this device', foot: false,
+    body: `<p class="muted" style="margin-top:0;font-size:13.5px">Each user has separate accounts, budgets and settings. Switch any time without signing out.</p>
+      <div class="list">${list.map(p => `<div class="item click" data-prof="${p.id}"><div class="avatar" style="${p.id === me ? '' : 'background:var(--surface-2);color:var(--text);border:1px solid var(--border)'}">${esc(initialsOf(p.name))}</div><div class="grow"><div class="title">${esc(p.name)}</div><div class="meta">${esc(p.email)} · ${esc(p.currency)}</div></div>${p.id === me ? '<span class="tag green">Active</span>' : `<span class="btn sm">Switch</span>`}</div>`).join('')}</div>
+      <div class="row wrap" style="gap:8px;margin-top:14px"><button class="btn primary" id="p-add">${svgIcon('users', 17)} Add another user</button><button class="btn" id="p-out">${ic('logout')} Sign out ${esc(S.user.name.split(' ')[0])}</button></div>`,
+    onOpen: m => {
+      $$('[data-prof]', m).forEach(r => r.onclick = () => { if (+r.dataset.prof !== me) switchProfile(+r.dataset.prof); });
+      $('#p-add', m).onclick = addAnotherUser;
+      $('#p-out', m).onclick = () => { closeModal(); logout(); };
+    } });
+}
 
 function renderAuth(mode = 'login') {
   const reg = mode === 'register';
@@ -170,26 +207,34 @@ function renderAuth(mode = 'login') {
     </div>
     <div class="auth-form"><form class="box" id="auth-form">
       <div class="logo show-sm" style="padding:0 0 22px"><img src="/icons/icon.svg" alt=""><div>MoneyDesk 360<small>MONEY MANAGEMENT</small></div></div>
-      <h1>${reg ? 'Create your account' : 'Welcome back'}</h1>
-      <p class="muted" style="margin:0 0 22px">${reg ? 'Start managing your money in under a minute.' : 'Sign in to continue to your dashboard.'}</p>
+      <h1>${S.addingProfile ? (reg ? 'Add a new user' : 'Add another user') : (reg ? 'Create your account' : 'Welcome back')}</h1>
+      <p class="muted" style="margin:0 0 22px">${S.addingProfile ? `Create a new profile, or sign in to an existing one. ${esc(S.user ? S.user.name : 'You')} stays signed in — switch any time from the profile menu.` : (reg ? 'Start managing your money in under a minute.' : 'Sign in to continue to your dashboard.')}</p>
       ${reg ? `<div class="field"><label>Full name</label><input class="input" name="name" required autocomplete="name"></div>` : ''}
-      <div class="field"><label>Email</label><input class="input" type="email" name="email" required autocomplete="email" value="${reg ? '' : esc(localStorage.getItem('md-last-email') || '')}"></div>
+      <div class="field"><label>Email</label><input class="input" type="email" name="email" required autocomplete="email" value="${reg || S.addingProfile ? '' : esc(localStorage.getItem('md-last-email') || '')}"></div>
       <div class="field"><label>Password</label><input class="input" type="password" name="password" required minlength="6" autocomplete="${reg ? 'new-password' : 'current-password'}"></div>
-      ${reg ? `<div class="field"><label>Main currency</label><select class="input" name="currency">${CURRENCIES.map(c => `<option ${c === 'SAR' ? 'selected' : ''}>${c}</option>`).join('')}</select></div>` : ''}
+      ${reg ? `<div class="field"><label>Main currency</label><select class="input" name="currency">${currencyOptions(S.user ? S.user.currency : 'SAR')}</select></div>` : ''}
       ${reg ? '' : '<div style="text-align:right;margin:-6px 0 14px"><a href="#" id="forgot">Forgot email or password?</a></div>'}
       <button class="btn primary" style="width:100%;padding:12px">${reg ? 'Create account' : 'Sign in'}</button>
-      <p class="muted" style="text-align:center;margin-top:18px">${reg ? 'Already have an account?' : 'New here?'} <a href="#/${reg ? 'login' : 'register'}">${reg ? 'Sign in' : 'Create an account'}</a></p>
+      ${S.addingProfile ? `<p style="text-align:center;margin-top:14px"><a href="#" id="add-cancel">Cancel — back to ${esc(S.user ? S.user.name : 'dashboard')}</a></p>` : ''}
+      <p class="muted" style="text-align:center;margin-top:18px">${reg ? 'Already have an account?' : 'New here?'} <a href="#/${reg ? 'login' : 'register'}" data-auth-switch="${reg ? 'login' : 'register'}">${reg ? 'Sign in' : 'Create an account'}</a></p>
     </form></div>
   </div>`;
   const fg = $('#forgot'); if (fg) fg.onclick = e => { e.preventDefault(); forgotModal(); };
+  if (S.addingProfile) {
+    $$('[data-auth-switch]').forEach(a => a.onclick = e => { e.preventDefault(); renderAuth(a.dataset.authSwitch); });
+    $('#add-cancel').onclick = e => { e.preventDefault(); S.addingProfile = false; route(); };
+  }
   $('#auth-form').onsubmit = guard(async e => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
     try { body.tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}
-    saveSession(await api('POST', reg ? '/auth/register' : '/auth/login', body));
+    const wasAdding = S.addingProfile;
+    const d = await api('POST', reg ? '/auth/register' : '/auth/login', body, { token: 'none', raw: false });
+    S.addingProfile = false; clearViewState(); saveSession(d);
     try { localStorage.setItem('md-last-email', body.email.trim().toLowerCase()); } catch {}
     setTimeout(pollNotifications, 800);
-    location.hash = '#/dashboard';
+    if (wasAdding) toast(`${d.user.name} added — you can switch users from the profile menu`);
+    location.hash = '#/dashboard'; route();
   });
 }
 
@@ -217,15 +262,16 @@ function renderShell(active) {
   $('#app').innerHTML = `
   <div class="mobile-header">
     <div class="logo"><img src="/icons/icon.svg" alt="">MoneyDesk 360</div>
+    <button class="avatar m-avatar" id="prof-m" title="Users">${esc(initials)}</button>
     <a class="icon-btn bell-btn" href="#/notifications" title="Notifications">${ic('bell')}<span class="notif-badge hidden"></span></a>
     <button class="icon-btn" id="theme-m" title="Theme">${ic(dark ? 'sun' : 'moon')}</button>
   </div>
   <div class="shell">
     <aside class="sidebar">
-      <div class="logo"><img src="/icons/icon.svg" alt=""><div>MoneyDesk 360<small>MONEY MANAGEMENT</small></div></div>
+      <div class="logo"><img src="/icons/icon.svg" alt=""><div>MoneyDesk 360<small>${window.MD_DEMO ? 'LIVE DEMO · SAMPLE DATA' : 'MONEY MANAGEMENT'}</small></div></div>
       ${NAV.map(([k, label, icon]) => `<a class="nav-link ${active === k ? 'active' : ''}" href="#/${k}">${ic(icon || k)}<span class="grow">${label}</span>${k === 'notifications' ? '<span class="notif-badge hidden"></span>' : ''}</a>`).join('')}
       <div class="spacer"></div>
-      <div class="user-chip"><div class="avatar">${esc(initials)}</div><div style="min-width:0;flex:1"><div style="font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis">${esc(S.user?.name)}</div><div class="muted" style="font-size:12px">${esc(S.user?.currency)}</div></div>
+      <div class="user-chip"><button class="chip-btn" id="prof" title="Switch user or add another user"><div class="avatar">${esc(initials)}</div><div style="min-width:0;flex:1;text-align:left"><div style="font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(S.user?.name)}</div><div class="muted" style="font-size:12px">${getProfiles().length > 1 ? `${getProfiles().length} users · switch` : `${esc(S.user?.currency)} · add user`}</div></div></button>
         <button class="icon-btn" id="theme" title="Toggle theme">${ic(dark ? 'sun' : 'moon')}</button><button class="icon-btn" id="logout" title="Sign out">${ic('logout')}</button></div>
     </aside>
     <main class="main" id="view"><div class="empty">Loading…</div></main>
@@ -236,13 +282,14 @@ function renderShell(active) {
     <a href="#/transactions" class="${active === 'transactions' ? 'active' : ''}">${ic('tx')}Activity</a>
     <button class="add" id="fab-m" aria-label="Add transaction"><span>${ic('plus')}</span></button>
     <a href="#/budgets" class="${active === 'budgets' ? 'active' : ''}">${ic('budgets')}Budgets</a>
-    <button id="more-m" class="${['accounts', 'bills', 'goals', 'debts', 'reports', 'settings', 'notifications', 'plan'].includes(active) ? 'active' : ''}">${ic('more')}More</button>
+    <button id="more-m" class="${['accounts', 'bills', 'goals', 'debts', 'reports', 'settings', 'notifications', 'plan', 'currency'].includes(active) ? 'active' : ''}">${ic('more')}More</button>
   </nav>`;
   const toggleTheme = () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; localStorage.setItem('md-theme', t); route(); };
   $('#theme').onclick = toggleTheme; $('#theme-m').onclick = toggleTheme;
   $('#logout').onclick = logout;
+  $('#prof').onclick = profileMenu; $('#prof-m').onclick = profileMenu;
   $('#fab').onclick = $('#fab-m').onclick = () => txModal();
-  $('#more-m').onclick = () => modal({ title: 'More', body: `<div class="sheet-menu">${NAV.filter(([k]) => !['dashboard', 'transactions', 'budgets'].includes(k)).map(([k, l, i]) => `<a href="#/${k}" data-close>${ic(i || k)}${l}</a>`).join('')}<a href="#" id="m-logout">${ic('logout')}Sign out</a></div>`, foot: false, onOpen: m => { $$('[data-close]', m).forEach(a => a.addEventListener('click', () => closeModal())); $('#m-logout', m).onclick = e => { e.preventDefault(); closeModal(); logout(); }; } });
+  $('#more-m').onclick = () => modal({ title: 'More', body: `<div class="sheet-menu">${NAV.filter(([k]) => !['dashboard', 'transactions', 'budgets'].includes(k)).map(([k, l, i]) => `<a href="#/${k}" data-close>${ic(i || k)}${l}</a>`).join('')}<a href="#" id="m-users">${svgIcon('users', 20)}Switch / add user</a><a href="#" id="m-logout">${ic('logout')}Sign out</a></div>`, foot: false, onOpen: m => { $$('[data-close]', m).forEach(a => a.addEventListener('click', () => closeModal())); $('#m-logout', m).onclick = e => { e.preventDefault(); closeModal(); logout(); }; $('#m-users', m).onclick = e => { e.preventDefault(); profileMenu(); }; } });
 }
 
 const topbar = (title, sub, actions = '') => `<div class="topbar"><h1>${title}${sub ? `<span class="sub">${sub}</span>` : ''}</h1>${actions}</div>`;
@@ -277,9 +324,10 @@ function closeModal() { $('#modal-root').innerHTML = ''; }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
 const opt = (v, label, sel) => `<option value="${esc(v)}" ${String(sel) === String(v) ? 'selected' : ''}>${esc(label)}</option>`;
-const accountOptions = (sel, blank) => (blank ? opt('', blank, sel) : '') + S.accounts.filter(a => !a.archived || String(a.id) === String(sel)).map(a => opt(a.id, a.name, sel)).join('');
+const accountOptions = (sel, blank) => (blank ? opt('', blank, sel) : '') + S.accounts.filter(a => !a.archived || String(a.id) === String(sel)).map(a => opt(a.id, isMain(a.currency) ? a.name : `${a.name} (${a.currency})`, sel)).join('');
 const categoryOptions = (kind, sel, blank = 'Uncategorised') => opt('', blank, sel) + S.categories.filter(c => !kind || c.kind === kind).map(c => opt(c.id, c.name, sel)).join('');
-async function loadRefs() { [S.accounts, S.categories] = await Promise.all([api('GET', '/accounts'), api('GET', '/categories')]); }
+async function loadRefs() { [S.accounts, S.categories, S.fx] = await Promise.all([api('GET', '/accounts'), api('GET', '/categories'), api('GET', '/fx')]); }
+const fxConvert = (n, from, to) => { const r = (S.fx && S.fx.rates) || {}; if (!from || !to || from === to || !r[from] || !r[to]) return Number(n) || 0; return (Number(n) || 0) / r[from] * r[to]; };
 
 // ================= transaction form =================
 async function txModal(tx = null, preset = {}) {
@@ -291,10 +339,15 @@ async function txModal(tx = null, preset = {}) {
     title: tx ? 'Edit transaction' : 'New transaction',
     body: `
       <div class="seg" id="tx-type" style="margin-bottom:16px">${['expense', 'income', 'transfer'].map(t => `<button type="button" data-t="${t}" class="${t} ${t === type ? 'on' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
-      <div class="field"><label>Amount (${esc(S.user.currency)})</label><input class="input num" name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" value="${esc(v.amount)}" required style="font-size:22px;font-weight:700"></div>
+      <div class="field"><label>Amount</label>
+        <div class="amt-row"><select class="input cur-pick" name="pay_currency" id="pay-cur" aria-label="Currency" title="Change the currency of this amount">${CURRENCIES.map(c => opt(c, c, tx?.orig_currency || '')).join('')}</select>
+        <input class="input num" name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" value="${esc(tx?.orig_currency ? tx.orig_amount : v.amount)}" required style="font-size:22px;font-weight:700"></div>
+        <span class="faint num" id="fx-hint" style="font-size:12.5px"></span></div>
+      <div class="field hidden" id="f-charged"><label>Charged to account (<span id="charged-cur"></span>)</label><input class="input num" name="charged" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(tx?.orig_currency ? tx.amount : '')}"><span class="faint" style="font-size:12px">Converted with your exchange rate — change it to match your bank or card statement.</span></div>
       <div class="form-row">
         <div class="field"><label id="acc-label">From account</label><select class="input" name="account_id">${accountOptions(v.account_id)}</select></div>
         <div class="field" id="f-to"><label>To account</label><select class="input" name="to_account_id">${accountOptions(v.to_account_id, 'Choose…')}</select></div>
+        <div class="field hidden" id="f-toamt"><label>Amount received (<span id="to-cur"></span>)</label><input class="input num" name="to_amount" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(tx?.to_amount ?? '')}"><span class="faint" style="font-size:12px">Filled in from the exchange rate — change it to match what you actually received.</span></div>
         <div class="field" id="f-cat"><label>Category</label><select class="input" name="category_id"></select></div>
       </div>
       <div class="form-row">
@@ -312,12 +365,51 @@ async function txModal(tx = null, preset = {}) {
         $('#payee-label', f).textContent = type === 'income' ? 'Source' : type === 'transfer' ? 'Description' : 'Payee';
         const cur = $('[name=category_id]', f).value || v.category_id;
         $('[name=category_id]', f).innerHTML = categoryOptions(type, cur);
+        fxSync();
       };
+      let toTouched = !!(tx && tx.to_amount), chargedTouched = !!(tx && tx.orig_currency), curPicked = !!(tx && tx.orig_currency);
+      const accCur = id => (S.accounts.find(a => String(a.id) === String(id)) || {}).currency || S.user.currency;
+      const curSel = $('#pay-cur', f);
+      if (!curPicked) curSel.value = accCur($('[name=account_id]', f).value);
+      const fxSync = () => {
+        const fromC = accCur($('[name=account_id]', f).value);
+        if (type === 'transfer' || !curPicked) curSel.value = fromC;
+        curSel.disabled = type === 'transfer';
+        const payC = curSel.value, amt = Number($('[name=amount]', f).value) || 0, foreign = payC !== fromC;
+        $('#f-charged', f).classList.toggle('hidden', !foreign);
+        let inAcc = amt;
+        if (foreign) {
+          $('#charged-cur', f).textContent = fromC;
+          if (!chargedTouched) $('[name=charged]', f).value = amt ? (Math.round(fxConvert(amt, payC, fromC) * 100) / 100) : '';
+          inAcc = Number($('[name=charged]', f).value) || 0;
+        }
+        const hints = [];
+        if (foreign && amt) hints.push(`1 ${payC} = ${fxConvert(1, payC, fromC).toFixed(4)} ${fromC}`);
+        if (!isMain(fromC) && inAcc) hints.push(`≈ ${money(fxConvert(inAcc, fromC, S.user.currency))}`);
+        $('#fx-hint', f).textContent = hints.join(' · ');
+        const toC = accCur($('[name=to_account_id]', f).value);
+        const cross = type === 'transfer' && $('[name=to_account_id]', f).value && toC !== fromC;
+        $('#f-toamt', f).classList.toggle('hidden', !cross);
+        if (cross) { $('#to-cur', f).textContent = toC; if (!toTouched) $('[name=to_amount]', f).value = amt ? (Math.round(fxConvert(amt, fromC, toC) * 100) / 100) : ''; }
+        else if (!toTouched) $('[name=to_amount]', f).value = '';
+      };
+      curSel.addEventListener('change', () => { curPicked = true; chargedTouched = false; fxSync(); });
+      $('[name=charged]', f).addEventListener('input', () => { chargedTouched = true; fxSync(); });
+      ['account_id', 'to_account_id', 'amount'].forEach(n => $(`[name=${n}]`, f).addEventListener('input', () => { if (n === 'amount') chargedTouched = false; fxSync(); }));
+      ['account_id', 'to_account_id'].forEach(n => $(`[name=${n}]`, f).addEventListener('change', fxSync));
+      $('[name=to_amount]', f).addEventListener('input', () => { toTouched = true; });
       $$('#tx-type button', f).forEach(b => b.onclick = () => { type = b.dataset.t; sync(); });
       sync();
     },
     onSubmit: async d => {
-      d.type = type;
+      d.type = type; if (!d.to_amount) delete d.to_amount;
+      const accC = (S.accounts.find(a => String(a.id) === String(d.account_id)) || {}).currency || S.user.currency;
+      const payC = $('#pay-cur', document).value || accC;
+      if (type !== 'transfer' && payC !== accC) {
+        if (!(Number(d.charged) > 0)) throw new Error(`Enter the amount charged in ${accC}`);
+        d.orig_currency = payC; d.orig_amount = d.amount; d.amount = d.charged;
+      } else { d.orig_currency = null; d.orig_amount = null; }
+      delete d.charged; delete d.pay_currency;
       await api(tx ? 'PUT' : 'POST', tx ? `/transactions/${tx.id}` : '/transactions', d);
       toast(tx ? 'Transaction updated' : 'Transaction added');
     },
@@ -332,7 +424,7 @@ function txRow(t, click = true) {
   return `<div class="item ${click ? 'click' : ''}" data-tx="${t.id}">
     ${isT ? catBadge('transfer', '#2563eb') : catBadge(t.category_icon, t.category_color)}
     <div class="grow"><div class="title">${esc(title)}</div><div class="meta">${meta} · ${fmtDate(t.date)}</div></div>
-    <div class="amt num ${t.type === 'income' ? 'pos' : t.type === 'expense' ? '' : 'muted'}">${signed(t.amount, t.type)}</div></div>`;
+    <div style="text-align:right"><div class="amt num ${t.type === 'income' ? 'pos' : t.type === 'expense' ? '' : 'muted'}">${signed(t.amount, t.type, t.account_currency)}</div>${isT && t.to_account_currency && t.to_account_currency !== t.account_currency && t.to_amount ? `<div class="faint num" style="font-size:12px">→ ${money(t.to_amount, { cur: t.to_account_currency })}</div>` : !isT && t.orig_currency ? `<div class="faint num" style="font-size:12px">paid ${money(t.orig_amount, { cur: t.orig_currency })}</div>` : !isT && !isMain(t.account_currency) && t.amount_main != null ? `<div class="faint num" style="font-size:12px">${approx(t.amount_main, t.account_currency)}</div>` : ''}</div></div>`;
 }
 function bindTxRows(el, rows) { $$('[data-tx]', el).forEach(r => r.onclick = () => txModal(rows.find(t => t.id === Number(r.dataset.tx)))); }
 
@@ -349,17 +441,34 @@ function makeChart(canvas, cfg) {
   S.charts.push(new Chart(canvas, cfg));
 }
 const moneyTick = v => Math.abs(v) >= 1000 ? (v / 1000).toFixed(v % 1000 ? 1 : 0) + 'k' : v;
-function cashflowChart(canvas, rows) {
+// ---- clickable charts & names: open the matching transactions ----
+const monthBounds = ym => ({ from: `${ym}-01`, to: new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).toLocaleDateString('en-CA') });
+const txLink = (label, f, cls = '') => `<a href="#/transactions" class="lnk ${cls}" data-txf="${esc(JSON.stringify(f))}" title="Show these transactions">${label}</a>`;
+function openTx(f) {
+  if (location.hash !== '#/transactions') S.txBack = location.hash;
+  S.txFilter = { from: '', to: '', type: '', account_id: '', category_id: '', search: '', ...f };
+  if (location.hash === '#/transactions') route(); else location.hash = '#/transactions';
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-txf]'); if (!a) return;
+  e.preventDefault(); e.stopPropagation();
+  try { openTx(JSON.parse(a.dataset.txf)); } catch (x) {}
+}, true);
+const clickable = onPick => onPick ? {
+  onClick: (evt, els) => { if (els && els.length) onPick(els[0].index, els[0].datasetIndex); },
+  onHover: (evt, els) => { const t = evt.native && evt.native.target; if (t) t.style.cursor = els && els.length ? 'pointer' : 'default'; }
+} : {};
+function cashflowChart(canvas, rows, onPick) {
   const th = chartTheme();
   makeChart(canvas, { type: 'bar', data: { labels: rows.map(r => shortMonth(r.month)), datasets: [
     { label: 'Income', data: rows.map(r => r.income), backgroundColor: th.green, borderRadius: 6, maxBarThickness: 28 },
     { label: 'Expenses', data: rows.map(r => r.expense), backgroundColor: th.red, borderRadius: 6, maxBarThickness: 28 }] },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true } }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${money(c.raw)}` } } },
+    options: { responsive: true, maintainAspectRatio: false, ...clickable(onPick), plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true } }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${money(c.raw)}`, footer: () => onPick ? 'Tap to see these transactions' : '' } } },
       scales: { x: { grid: { display: false } }, y: { ticks: { callback: moneyTick }, border: { display: false } } } } });
 }
-function donutChart(canvas, rows) {
+function donutChart(canvas, rows, onPick) {
   makeChart(canvas, { type: 'doughnut', data: { labels: rows.map(r => r.name), datasets: [{ data: rows.map(r => r.total), backgroundColor: rows.map(r => r.color), borderWidth: 2, borderColor: getComputedStyle(document.documentElement).getPropertyValue('--surface').trim() }] },
-    options: { responsive: true, maintainAspectRatio: false, cutout: '68%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${c.label}: ${money(c.raw)}` } } } } });
+    options: { responsive: true, maintainAspectRatio: false, cutout: '68%', ...clickable(onPick), plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${c.label}: ${money(c.raw)}`, footer: () => onPick ? 'Tap to see these transactions' : '' } } } } });
 }
 
 // ================= views =================
@@ -372,6 +481,31 @@ const removeSampleData = guard(async () => {
   toast(`Sample data removed (${r.removed.transactions} transactions, ${r.removed.accounts} accounts)`);
   S.dashMonth = null; S.txFilter = null; location.hash = '#/dashboard'; route();
 });
+async function renderHousehold(box, month) {
+  if (!S.fx) S.fx = await api('GET', '/fx').catch(() => null);
+  const profiles = getProfiles();
+  const rows = await Promise.all(profiles.map(async p => {
+    try { const d = await api('GET', `/dashboard?month=${month}`, undefined, { token: p.token }); return { p, d }; }
+    catch { return { p, err: true }; }
+  }));
+  const conv = (n, cur) => fxConvert(n, cur, S.user.currency);
+  const ok = rows.filter(r => !r.err);
+  const tot = k => ok.reduce((t, r) => t + conv(r.d[k], r.p.currency), 0);
+  const initialsOf = n => (n || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  box.innerHTML = `<div class="card-head"><h3 class="row" style="gap:8px">${svgIcon('users', 18)} Household · ${fmtMonth(month)}</h3><button class="btn sm ghost" id="hh-manage">Manage users</button></div>
+    <div class="hh-total"><div><div class="muted" style="font-size:13px">Combined net worth</div><div class="num" style="font-size:26px;font-weight:800">${money(tot('netWorth'))}</div></div>
+      <div><div class="muted" style="font-size:13px">Income</div><div class="num pos" style="font-size:18px;font-weight:700">${money(tot('income'), { whole: true })}</div></div>
+      <div><div class="muted" style="font-size:13px">Spending</div><div class="num neg" style="font-size:18px;font-weight:700">${money(tot('expense'), { whole: true })}</div></div></div>
+    <div class="hh-grid">${rows.map(r => r.err ? `<div class="hh-member"><div class="avatar">${esc(initialsOf(r.p.name))}</div><div class="grow"><div class="title">${esc(r.p.name)}</div><div class="meta">Sign in again to include this user</div></div></div>` : `
+      <button class="hh-member ${r.p.id === S.user.id ? 'me' : ''}" data-hh="${r.p.id}" title="${r.p.id === S.user.id ? 'You' : 'Switch to ' + esc(r.p.name)}">
+        <div class="avatar">${esc(initialsOf(r.p.name))}</div>
+        <div class="grow" style="text-align:left;min-width:0"><div class="title">${esc(r.p.name)}${r.p.id === S.user.id ? ' <span class="faint">(you)</span>' : ''}</div>
+          <div class="meta num">Net worth ${money(r.d.netWorth, { cur: r.p.currency, whole: true })}${r.p.currency !== S.user.currency ? ` · ${approx(conv(r.d.netWorth, r.p.currency), r.p.currency)}` : ''}</div>
+          <div class="meta num"><span class="pos">+${money(r.d.income, { cur: r.p.currency, whole: true })}</span> · <span class="neg">−${money(r.d.expense, { cur: r.p.currency, whole: true })}</span></div></div>
+      </button>`).join('')}</div>`;
+  $('#hh-manage', box).onclick = profileMenu;
+  $$('[data-hh]', box).forEach(b => b.onclick = () => { if (+b.dataset.hh !== S.user.id) switchProfile(+b.dataset.hh); });
+}
 views.dashboard = async el => {
   const month = S.dashMonth || thisMonth();
   const d = await api('GET', `/dashboard?month=${month}`);
@@ -383,11 +517,12 @@ views.dashboard = async el => {
   const catTotal = d.byCategory.reduce((s, c) => s + c.total, 0);
   const diff = d.lastMonthExpense ? Math.round(((d.expense - d.lastMonthExpense) / d.lastMonthExpense) * 100) : null;
   const overdueBills = d.upcoming.filter(b => daysUntil(b.next_due) < 0), todayBills = d.upcoming.filter(b => daysUntil(b.next_due) === 0);
-  const alertBanner = overdueBills.length || todayBills.length ? `<a class="banner ${overdueBills.length ? 'danger' : 'warn'}" href="#/bills">${ic(overdueBills.length ? 'alert' : 'bell')}<div class="grow">${overdueBills.length ? `<strong>${overdueBills.length} overdue ${overdueBills.length === 1 ? 'bill' : 'bills'}</strong> (${overdueBills.map(b => esc(b.name)).join(', ')})` : ''}${overdueBills.length && todayBills.length ? ' · ' : ''}${todayBills.length ? `<strong>Due today:</strong> ${todayBills.map(b => `${esc(b.name)} ${money(b.amount)}`).join(', ')}` : ''}</div><span class="hide-sm">Review ${ic('chevR', 'ic-sm')}</span></a>` : '';
+  const alertBanner = overdueBills.length || todayBills.length ? `<a class="banner ${overdueBills.length ? 'danger' : 'warn'}" href="#/bills">${ic(overdueBills.length ? 'alert' : 'bell')}<div class="grow">${overdueBills.length ? `<strong>${overdueBills.length} overdue ${overdueBills.length === 1 ? 'bill' : 'bills'}</strong> (${overdueBills.map(b => esc(b.name)).join(', ')})` : ''}${overdueBills.length && todayBills.length ? ' · ' : ''}${todayBills.length ? `<strong>Due today:</strong> ${todayBills.map(b => `${esc(b.name)} ${money(b.amount, { cur: b.currency })}`).join(', ')}` : ''}</div><span class="hide-sm">Review ${ic('chevR', 'ic-sm')}</span></a>` : '';
   el.innerHTML = topbar(`Hello, ${esc(S.user.name.split(' ')[0])}`, 'Here’s where your money stands',
     `<div class="row"><button class="icon-btn" id="m-prev">${ic('chevL')}</button><strong style="min-width:130px;text-align:center">${fmtMonth(month)}</strong><button class="icon-btn" id="m-next" ${month >= thisMonth() ? 'disabled style="opacity:.3"' : ''}>${ic('chevR')}</button></div>`) + `
   ${d.accounts.some(a => SAMPLE_ACCOUNTS.includes(a.name)) ? `<div class="banner info-b">${svgIcon('sparkles', 20)}<div class="grow"><strong>You're viewing sample data.</strong> Explore freely, then remove it to start with your own numbers.</div><button class="btn sm" id="rm-sample-d">Remove sample data</button></div>` : ''}
   ${alertBanner}
+  ${getProfiles().length > 1 ? '<div id="household" class="card household" style="margin-bottom:16px"><div class="muted">Loading household…</div></div>' : ''}
   <div class="grid g-4">
     <div class="card stat hero"><div class="label">Net worth</div><div class="value num">${money(d.netWorth)}</div><div class="hint">${money(d.assets, { whole: true })} assets · ${money(d.liabilities, { whole: true })} owed</div></div>
     <div class="card stat"><div class="label">Income</div><div class="value num pos">${money(d.income)}</div><div class="hint">${fmtMonth(month)}</div></div>
@@ -399,23 +534,24 @@ views.dashboard = async el => {
       <div class="card"><div class="card-head"><h3>Cash flow · last 6 months</h3><a href="#/reports" class="btn sm ghost">Reports</a></div><div class="chart-box"><canvas id="c-flow"></canvas></div></div>
       <div class="grid g-2">
         <div class="card"><div class="card-head"><h3>Spending by category</h3></div>
-          ${d.byCategory.length ? `<div class="chart-box sm"><canvas id="c-cat"></canvas></div><div class="list" style="margin-top:10px">${d.byCategory.slice(0, 5).map(c => `<div class="row between" style="padding:5px 0;font-size:14px"><span class="row" style="gap:8px"><i style="width:10px;height:10px;border-radius:3px;background:${c.color}"></i>${esc(c.name)}</span><span class="num">${money(c.total, { whole: true })} <span class="faint">${Math.round(c.total / catTotal * 100)}%</span></span></div>`).join('')}</div>` : emptyState('🧾', 'No spending this month')}
+          ${d.byCategory.length ? `<div class="chart-box sm"><canvas id="c-cat"></canvas></div><div class="list" style="margin-top:10px">${d.byCategory.slice(0, 5).map(c => `<div class="row between" style="padding:5px 0;font-size:14px"><span class="row" style="gap:8px"><i style="width:10px;height:10px;border-radius:3px;background:${c.color}"></i>${txLink(esc(c.name), { ...monthBounds(month), type: 'expense', category_id: c.id ?? 'none' })}</span><span class="num">${money(c.total, { whole: true })} <span class="faint">${Math.round(c.total / catTotal * 100)}%</span></span></div>`).join('')}</div>` : emptyState('🧾', 'No spending this month')}
         </div>
         <div class="card"><div class="card-head"><h3>Budgets</h3><a href="#/budgets" class="btn sm ghost">Manage</a></div>
-          ${d.budgets.length ? d.budgets.slice(0, 6).map(b => `<div style="margin-bottom:13px"><div class="row between" style="font-size:14px;margin-bottom:6px"><span class="row" style="gap:6px">${catIcon(b.icon)} ${esc(b.category_name)}</span><span class="num ${b.pct > 100 ? 'neg' : 'muted'}">${money(b.spent, { whole: true })} / ${money(b.amount, { whole: true })}</span></div>${progressBar(b.pct)}</div>`).join('') : emptyState('🎯', 'No budgets yet', '<a class="btn sm" href="#/budgets">Set a budget</a>')}
+          ${d.budgets.length ? d.budgets.slice(0, 6).map(b => `<div style="margin-bottom:13px"><div class="row between" style="font-size:14px;margin-bottom:6px"><span class="row" style="gap:6px">${catIcon(b.icon)} ${txLink(esc(b.category_name), { ...monthBounds(month), type: 'expense', category_id: b.category_id })}</span><span class="num ${b.pct > 100 ? 'neg' : 'muted'}">${money(b.spent, { whole: true })} / ${money(b.amount, { whole: true })}</span></div>${progressBar(b.pct)}</div>`).join('') : emptyState('🎯', 'No budgets yet', '<a class="btn sm" href="#/budgets">Set a budget</a>')}
         </div>
       </div>
       <div class="card"><div class="card-head"><h3>Recent transactions</h3><a href="#/transactions" class="btn sm ghost">View all</a></div><div class="list" id="recent">${d.recent.map(t => txRow(t)).join('') || emptyState('📭', 'No transactions yet')}</div></div>
     </div>
     <div class="stack">
-      <div class="card"><div class="card-head"><h3>Accounts</h3><a href="#/accounts" class="btn sm ghost">Manage</a></div><div class="list">${d.accounts.map(a => `<div class="item"><div class="badge-ic" style="background:${a.color}1a;color:${a.color}">${svgIcon(ACCOUNT_ICONS[a.type] || 'briefcase', 19)}</div><div class="grow"><div class="title">${esc(a.name)}</div><div class="meta">${ACCOUNT_TYPES[a.type] || a.type}</div></div><div class="amt num ${a.balance < 0 ? 'neg' : ''}">${money(a.balance)}</div></div>`).join('')}</div></div>
-      <div class="card"><div class="card-head"><h3>Upcoming bills · 30 days</h3><a href="#/bills" class="btn sm ghost">All bills</a></div><div class="list">${d.upcoming.map(b => { const n = daysUntil(b.next_due); return `<div class="item">${catBadge(b.icon || '🧾', b.color)}<div class="grow"><div class="title">${esc(b.name)}</div><div class="meta">${fmtDate(b.next_due)}</div></div><div style="text-align:right"><div class="amt num">${money(b.amount)}</div><span class="tag ${n < 0 ? 'red' : n <= 3 ? 'amber' : ''}">${n < 0 ? `${-n}d overdue` : n === 0 ? 'Today' : `in ${n}d`}</span></div></div>`; }).join('') || emptyState('✅', 'Nothing due soon')}</div></div>
-      <div class="card"><div class="card-head"><h3>Savings goals</h3><a href="#/goals" class="btn sm ghost">All goals</a></div>${d.goals.map(g => { const p = Math.round(g.saved / g.target * 100); return `<div style="margin-bottom:14px"><div class="row between" style="font-size:14px;margin-bottom:6px"><strong>${esc(g.name)}</strong><span class="muted num">${p}%</span></div>${progressBar(p, g.color)}<div class="faint num" style="font-size:12.5px;margin-top:4px">${money(g.saved, { whole: true })} of ${money(g.target, { whole: true })}</div></div>`; }).join('') || emptyState('🐖', 'No goals yet', '<a class="btn sm" href="#/goals">Create a goal</a>')}</div>
+      <div class="card"><div class="card-head"><h3>Accounts</h3><a href="#/accounts" class="btn sm ghost">Manage</a></div><div class="list">${d.accounts.map(a => `<div class="item"><div class="badge-ic" style="background:${a.color}1a;color:${a.color}">${svgIcon(ACCOUNT_ICONS[a.type] || 'briefcase', 19)}</div><div class="grow"><div class="title">${txLink(esc(a.name), { account_id: String(a.id) })}</div><div class="meta">${ACCOUNT_TYPES[a.type] || a.type}</div></div><div style="text-align:right"><div class="amt num ${a.balance < 0 ? 'neg' : ''}">${money(a.balance, { cur: a.currency })}</div>${isMain(a.currency) ? '' : `<div class="faint num" style="font-size:12px">${approx(a.balance_main, a.currency)}</div>`}</div></div>`).join('')}</div></div>
+      <div class="card"><div class="card-head"><h3>Upcoming bills · 30 days</h3><a href="#/bills" class="btn sm ghost">All bills</a></div><div class="list">${d.upcoming.map(b => { const n = daysUntil(b.next_due); return `<div class="item">${catBadge(b.icon || '🧾', b.color)}<div class="grow"><div class="title"><a class="lnk" href="#/bills" title="Open Bills & Payments">${esc(b.name)}</a></div><div class="meta">${fmtDate(b.next_due)}</div></div><div style="text-align:right"><div class="amt num">${money(b.amount, { cur: b.currency })}</div><span class="tag ${n < 0 ? 'red' : n <= 3 ? 'amber' : ''}">${n < 0 ? `${-n}d overdue` : n === 0 ? 'Today' : `in ${n}d`}</span></div></div>`; }).join('') || emptyState('✅', 'Nothing due soon')}</div></div>
+      <div class="card"><div class="card-head"><h3>Savings goals</h3><a href="#/goals" class="btn sm ghost">All goals</a></div>${d.goals.map(g => { const p = Math.round(g.saved / g.target * 100); return `<div style="margin-bottom:14px"><div class="row between" style="font-size:14px;margin-bottom:6px"><a class="lnk" href="#/goals" title="Open Savings Goals"><strong>${esc(g.name)}</strong></a><span class="muted num">${p}%</span></div>${progressBar(p, g.color)}<div class="faint num" style="font-size:12.5px;margin-top:4px">${money(g.saved, { whole: true })} of ${money(g.target, { whole: true })}</div></div>`; }).join('') || emptyState('🐖', 'No goals yet', '<a class="btn sm" href="#/goals">Create a goal</a>')}</div>
     </div>
   </div>`;
   const rmS = $('#rm-sample-d', el); if (rmS) rmS.onclick = () => removeSampleData();
-  cashflowChart($('#c-flow', el), d.flow);
-  if (d.byCategory.length) donutChart($('#c-cat', el), d.byCategory);
+  if ($('#household', el)) renderHousehold($('#household', el), month);
+  cashflowChart($('#c-flow', el), d.flow, (i, ds) => openTx({ ...monthBounds(d.flow[i].month), type: ds === 0 ? 'income' : 'expense' }));
+  if (d.byCategory.length) donutChart($('#c-cat', el), d.byCategory, i => openTx({ ...monthBounds(month), type: 'expense', category_id: d.byCategory[i].id ?? 'none' }));
   bindTxRows($('#recent', el), d.recent);
   $('#m-prev', el).onclick = () => { S.dashMonth = shiftMonth(month, -1); route(); };
   $('#m-next', el).onclick = () => { if (month < thisMonth()) { S.dashMonth = shiftMonth(month, 1); route(); } };
@@ -424,7 +560,9 @@ views.dashboard = async el => {
 views.transactions = async el => {
   await loadRefs();
   const f = S.txFilter || (S.txFilter = { from: thisMonth() + '-01', to: today(), type: '', account_id: '', category_id: '', search: '' });
-  el.innerHTML = topbar('Transactions', 'Search, filter and edit every movement of money',
+  const backTo = S.txBack && S.txBack !== '#/transactions' ? S.txBack : null;
+  const backName = backTo ? ((NAV.find(([k]) => '#/' + k === backTo) || [])[1] || 'previous screen') : '';
+  el.innerHTML = (backTo ? `<a href="${esc(backTo)}" class="back-link" id="tx-back">${ic('chevL')} Back to ${esc(backName)}</a>` : '') + topbar('Transactions', 'Search, filter and edit every movement of money',
     `<div class="row wrap"><button class="btn hide-sm" id="imp">${ic('upload')}Import CSV</button><button class="btn hide-sm" id="exp">${ic('download')}Export</button><button class="btn primary" id="add">${ic('plus')}Add</button></div>`) + `
   <div class="card">
     <div class="filters">
@@ -433,10 +571,11 @@ views.transactions = async el => {
       <input class="input" type="date" id="f-to" value="${esc(f.to)}">
       <select class="input" id="f-type">${opt('', 'All types', f.type)}${opt('expense', 'Expenses', f.type)}${opt('income', 'Income', f.type)}${opt('transfer', 'Transfers', f.type)}</select>
       <select class="input" id="f-acc">${accountOptions(f.account_id, 'All accounts')}</select>
-      <select class="input" id="f-cat">${categoryOptions('', f.category_id, 'All categories')}</select>
+      <select class="input" id="f-cat">${categoryOptions('', f.category_id, 'All categories')}${opt('none', 'Uncategorised', f.category_id)}</select>
     </div>
     <div class="row wrap" id="quick" style="gap:6px;margin:-4px 0 14px">${[['This month', 0], ['Last month', 1], ['3 months', 3], ['This year', 'y'], ['All time', 'all']].map(([l, k]) => `<button class="btn sm" data-q="${k}">${l}</button>`).join('')}</div>
     <div class="grid g-3 keep" id="tx-totals" style="margin-bottom:12px"></div>
+    <div class="hist-card" id="tx-hist"></div>
     <div id="tx-list"></div>
   </div>`;
   const load = guard(async () => {
@@ -449,8 +588,48 @@ views.transactions = async el => {
     if (!rows.length) { list.innerHTML = emptyState('🔍', 'No transactions match these filters'); return; }
     // group by date
     const groups = {}; rows.forEach(r => (groups[r.date] = groups[r.date] || []).push(r));
-    list.innerHTML = Object.entries(groups).map(([d, rs]) => `<div class="row between" style="padding:14px 4px 4px;font-size:12.5px;font-weight:600;color:var(--muted)"><span>${fmtDate(d)}</span><span class="num">${money(rs.reduce((s, r) => s + (r.type === 'income' ? r.amount : r.type === 'expense' ? -r.amount : 0), 0))}</span></div><div class="list">${rs.map(t => txRow(t)).join('')}</div>`).join('');
+    list.innerHTML = Object.entries(groups).map(([d, rs]) => `<div class="row between" style="padding:14px 4px 4px;font-size:12.5px;font-weight:600;color:var(--muted)"><span>${fmtDate(d)}</span><span class="num">${money(rs.reduce((s, r) => s + (r.type === 'income' ? (r.amount_main ?? r.amount) : r.type === 'expense' ? -(r.amount_main ?? r.amount) : 0), 0))}</span></div><div class="list">${rs.map(t => txRow(t)).join('')}</div>`).join('');
     bindTxRows(list, rows);
+    drawHistory();
+  });
+  let histChart = null;
+  const drawHistory = guard(async () => {
+    const box = $('#tx-hist', el); if (!box) return;
+    const qs = new URLSearchParams(Object.entries({ type: f.type, account_id: f.account_id, category_id: f.category_id, search: f.search, months: S.histMonths || 12 }).filter(([, v]) => v)).toString();
+    const h = await api('GET', `/transactions/history?${qs}`);
+    const cat = f.category_id === 'none' ? 'Uncategorised' : (S.categories.find(c => String(c.id) === String(f.category_id)) || {}).name;
+    const acc = (S.accounts.find(a => String(a.id) === String(f.account_id)) || {}).name;
+    const label = [cat, acc, f.search ? `“${f.search}”` : '', f.type === 'income' ? 'income' : f.type === 'expense' ? 'expenses' : ''].filter(Boolean).join(' · ') || 'All income and expenses';
+    const kind = f.type === 'income' ? 'income' : 'expense';
+    const vals = h.months.map(m => m[kind]);
+    const active = h.months.filter(m => m.count);
+    const avg = active.length ? vals.reduce((a, b) => a + b, 0) / h.months.length : 0;
+    const maxI = vals.indexOf(Math.max(...vals));
+    const cur = vals[vals.length - 1], prev = vals[vals.length - 2] || 0;
+    const chg = prev ? Math.round((cur - prev) / prev * 100) : null;
+    const sel = m => f.from && f.to && f.from <= `${m}-31` && f.to >= `${m}-01`;
+    if (histChart) { histChart.destroy(); S.charts = S.charts.filter(c => c !== histChart); histChart = null; }
+    if (!active.length) { box.innerHTML = `<div class="hist-head"><h3>${svgIcon('calendar', 16)} History</h3><span class="muted">${esc(label)}</span></div><div class="muted" style="font-size:13.5px;padding:8px 0">No history yet for this selection.</div>`; return; }
+    box.innerHTML = `<div class="hist-head"><h3>${svgIcon('calendar', 16)} History <span class="muted" style="font-weight:500">· ${esc(label)}</span></h3>
+        <div class="seg hist-range">${[6, 12, 24].map(n => `<button type="button" data-hm="${n}" class="${(S.histMonths || 12) === n ? 'on' : ''}">${n}m</button>`).join('')}</div></div>
+      <div class="hist-stats">
+        <div><span>Avg / month</span><strong class="num">${money(avg, { whole: true })}</strong></div>
+        <div><span>Highest</span><strong class="num">${money(vals[maxI], { whole: true })}</strong><em>${shortMonth(h.months[maxI].month)} ${h.months[maxI].month.slice(0, 4)}</em></div>
+        <div><span>This month</span><strong class="num">${money(cur, { whole: true })}</strong><em class="${chg === null ? '' : (kind === 'expense' ? (chg > 0 ? 'neg' : 'pos') : (chg >= 0 ? 'pos' : 'neg'))}">${chg === null ? '—' : `${chg > 0 ? '▲' : '▼'} ${Math.abs(chg)}% vs last month`}</em></div>
+        <div><span>Total ${h.months.length} months</span><strong class="num">${money(vals.reduce((a, b) => a + b, 0), { whole: true })}</strong>${h.first ? `<em>since ${fmtDate(h.first)}</em>` : ''}</div>
+      </div>
+      <div class="chart-box hist-chart"><canvas id="hist-c"></canvas></div>
+      <div class="faint" style="font-size:12px">Tap a month to see its transactions · <a href="#" class="lnk" id="hist-all">show all months</a></div>`;
+    const th = chartTheme(); const base = kind === 'income' ? th.green : th.red;
+    makeChart($('#hist-c', box), { type: 'bar', data: { labels: h.months.map(m => shortMonth(m.month) + (m.month.endsWith('-01') ? ` ${m.month.slice(2, 4)}` : '')), datasets: [
+        { label: kind === 'income' ? 'Income' : 'Expenses', data: vals, backgroundColor: h.months.map(m => sel(m.month) ? base : base + '66'), borderRadius: 5, maxBarThickness: 26 },
+        { type: 'line', label: 'Average', data: vals.map(() => avg), borderColor: th.text, borderDash: [4, 4], borderWidth: 1.5, pointRadius: 0 }] },
+      options: { responsive: true, maintainAspectRatio: false, ...clickable(i => { const b = monthBounds(h.months[i].month); f.from = b.from; f.to = b.to; $('#f-from', el).value = f.from; $('#f-to', el).value = f.to; load(); }),
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${money(c.raw)}`, afterLabel: c => c.datasetIndex === 0 ? `${h.months[c.dataIndex].count} transactions` : '' } } },
+        scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true } }, y: { ticks: { callback: moneyTick }, border: { display: false } } } } });
+    histChart = S.charts[S.charts.length - 1];
+    $$('[data-hm]', box).forEach(b => b.onclick = () => { S.histMonths = +b.dataset.hm; drawHistory(); });
+    $('#hist-all', box).onclick = e => { e.preventDefault(); f.from = ''; f.to = ''; $('#f-from', el).value = ''; $('#f-to', el).value = ''; load(); };
   });
   let timer;
   $('#f-search', el).oninput = e => { clearTimeout(timer); timer = setTimeout(() => { f.search = e.target.value; load(); }, 250); };
@@ -473,13 +652,14 @@ views.transactions = async el => {
 views.accounts = async el => {
   await loadRefs();
   const active = S.accounts.filter(a => !a.archived), archived = S.accounts.filter(a => a.archived);
-  const assets = active.filter(a => a.balance > 0).reduce((s, a) => s + a.balance, 0), debt = active.filter(a => a.balance < 0).reduce((s, a) => s - a.balance, 0);
+  const assets = active.filter(a => a.balance_main > 0).reduce((s, a) => s + a.balance_main, 0), debt = active.filter(a => a.balance_main < 0).reduce((s, a) => s - a.balance_main, 0);
   const card = a => {
     const used = a.type === 'credit' && a.credit_limit ? Math.round(Math.max(0, -a.balance) / a.credit_limit * 100) : null;
     return `<div class="card click" data-acc="${a.id}" style="cursor:pointer;border-top:4px solid ${a.color}">
-      <div class="row between"><div class="row"><div class="badge-ic" style="background:${a.color}1a;color:${a.color}">${svgIcon(ACCOUNT_ICONS[a.type] || 'briefcase', 19)}</div><div><div style="font-weight:600">${esc(a.name)}</div><div class="muted" style="font-size:13px">${ACCOUNT_TYPES[a.type] || a.type}${a.archived ? ' · archived' : ''}</div></div></div><button class="icon-btn" data-edit="${a.id}">${ic('edit')}</button></div>
-      <div class="num ${a.balance < 0 ? 'neg' : ''}" style="font-size:24px;font-weight:700;margin-top:16px">${money(a.balance)}</div>
-      ${used !== null ? `<div style="margin-top:10px">${progressBar(used)}<div class="faint" style="font-size:12.5px;margin-top:4px">${used}% of ${money(a.credit_limit, { whole: true })} limit used</div></div>` : ''}
+      <div class="row between"><div class="row"><div class="badge-ic" style="background:${a.color}1a;color:${a.color}">${svgIcon(ACCOUNT_ICONS[a.type] || 'briefcase', 19)}</div><div><div style="font-weight:600">${esc(a.name)}</div><div class="muted" style="font-size:13px">${ACCOUNT_TYPES[a.type] || a.type} · ${esc(a.currency)}${a.archived ? ' · archived' : ''}</div></div></div><button class="icon-btn" data-edit="${a.id}">${ic('edit')}</button></div>
+      <div class="num ${a.balance < 0 ? 'neg' : ''}" style="font-size:24px;font-weight:700;margin-top:16px">${money(a.balance, { cur: a.currency })}</div>
+      ${isMain(a.currency) ? '' : `<div class="faint num" style="font-size:13px;margin-top:2px">${approx(a.balance_main, a.currency)}</div>`}
+      ${used !== null ? `<div style="margin-top:10px">${progressBar(used)}<div class="faint" style="font-size:12.5px;margin-top:4px">${used}% of ${money(a.credit_limit, { whole: true, cur: a.currency })} limit used</div></div>` : ''}
       <div class="row" style="margin-top:14px;gap:6px"><button class="btn sm" data-q="expense" data-a="${a.id}">− Expense</button><button class="btn sm" data-q="income" data-a="${a.id}">+ Income</button><button class="btn sm" data-q="transfer" data-a="${a.id}">⇄</button></div>
     </div>`;
   };
@@ -496,8 +676,9 @@ function accountModal(a = null) {
     title: a ? 'Edit account' : 'New account',
     body: `<div class="field"><label>Name</label><input class="input" name="name" value="${esc(a?.name || '')}" required placeholder="e.g. Al Rajhi Current"></div>
       <div class="form-row"><div class="field"><label>Type</label><select class="input" name="type">${Object.entries(ACCOUNT_TYPES).map(([k, l]) => opt(k, l, a?.type || 'bank')).join('')}</select></div>
-      <div class="field"><label>Colour</label><input class="input" type="color" name="color" value="${esc(a?.color || '#0f766e')}" style="padding:4px"></div></div>
-      <div class="form-row"><div class="field"><label>Opening balance</label><input class="input num" type="number" step="0.01" name="opening_balance" value="${esc(a?.opening_balance ?? 0)}"><span class="faint" style="font-size:12px">Use a negative number for money owed on a card.</span></div>
+      <div class="field"><label>Currency</label><select class="input" name="currency">${currencyOptions(a?.currency || S.user.currency)}</select></div></div>
+      <div class="form-row"><div class="field"><label>Colour</label><input class="input" type="color" name="color" value="${esc(a?.color || '#0f766e')}" style="padding:4px"></div></div>
+      <div class="form-row"><div class="field"><label>Opening balance</label><input class="input num" type="number" step="0.01" name="opening_balance" value="${esc(a?.opening_balance ?? 0)}"><span class="faint" style="font-size:12px">In the account's own currency. Use a negative number for money owed on a card.</span></div>
       <div class="field"><label>Credit limit (cards)</label><input class="input num" type="number" step="0.01" name="credit_limit" value="${esc(a?.credit_limit ?? '')}" placeholder="Optional"></div></div>
       ${a ? `<label class="row" style="gap:8px;font-size:14px"><input type="checkbox" name="archived" ${a.archived ? 'checked' : ''}> Archive this account (hide from lists, keep history)</label>` : ''}`,
     onSubmit: async d => { d.archived = !!d.archived; await api(a ? 'PUT' : 'POST', a ? `/accounts/${a.id}` : '/accounts', d); toast(a ? 'Account updated' : 'Account added'); },
@@ -521,7 +702,7 @@ views.budgets = async el => {
       <div class="card stat"><div class="label">Left to spend</div><div class="value num ${total - spent < 0 ? 'neg' : 'pos'}">${money(total - spent)}</div><div class="hint">${isCur && dim - day + 1 > 0 ? `${money(Math.max(0, total - spent) / (dim - day + 1))} per day for ${dim - day + 1} days` : ''}</div></div>
     </div>
     <div class="grid g-2">${rows.map(b => `<div class="card click" data-b="${b.id}" style="cursor:pointer">
-      <div class="row between"><div class="row">${catBadge(b.icon, b.color)}<div><div style="font-weight:600">${esc(b.category_name)}</div><div class="muted num" style="font-size:13px">${money(b.spent)} of ${money(b.amount)}</div></div></div>
+      <div class="row between"><div class="row">${catBadge(b.icon, b.color)}<div><div style="font-weight:600">${txLink(esc(b.category_name), { ...monthBounds(month), type: 'expense', category_id: b.category_id })}</div><div class="muted num" style="font-size:13px">${money(b.spent)} of ${money(b.amount)}</div></div></div>
       <span class="tag ${b.pct > 100 ? 'red' : b.pct > 85 ? 'amber' : 'green'}">${b.pct > 100 ? 'Over budget' : b.pct > 85 ? 'Almost there' : 'On track'}</span></div>
       <div style="margin-top:14px">${progressBar(b.pct)}</div>
       <div class="row between" style="margin-top:8px;font-size:13px"><span class="muted">${b.pct}% used</span><span class="num ${b.remaining < 0 ? 'neg' : 'muted'}">${b.remaining < 0 ? `${money(-b.remaining)} over` : `${money(b.remaining)} left`}</span></div>
@@ -546,10 +727,10 @@ views.bills = async el => {
   const [rows, payments] = await Promise.all([api('GET', '/bills'), api('GET', `/bill-payments?from=${shiftMonth(thisMonth(), -11)}-01`)]);
   const tab = S.billTab || 'upcoming';
   const active = rows.filter(b => b.active);
-  const perMonth = active.reduce((s, b) => s + b.amount * FREQ_PER_MONTH[b.frequency], 0);
+  const perMonth = active.reduce((s, b) => s + fxConvert(b.amount, b.currency, S.user.currency) * FREQ_PER_MONTH[b.frequency], 0);
   const overdue = active.filter(b => daysUntil(b.next_due) < 0), week = active.filter(b => { const n = daysUntil(b.next_due); return n >= 0 && n <= 7; });
   const paidThisMonth = payments.filter(p => p.date.startsWith(thisMonth()));
-  const sum = a => a.reduce((s, b) => s + b.amount, 0);
+  const sum = a => a.reduce((t, b) => t + (b.amount_main != null ? b.amount_main : fxConvert(b.amount, b.currency || b.account_currency, S.user.currency)), 0);
   el.innerHTML = topbar('Bills & Payments', `${active.length} active bills · about ${money(perMonth)} per month`,
     `<div class="row"><a class="btn hide-sm" href="#/notifications">${ic('bell')}Alerts${S.unread ? ` <span class="pill">${S.unread}</span>` : ''}</a><button class="btn primary" id="add">${ic('plus')}Add bill</button></div>`) + `
   ${overdue.length ? `<div class="banner danger">${ic('alert')}<div class="grow"><strong>${overdue.length} overdue ${overdue.length === 1 ? 'bill' : 'bills'}</strong> · ${money(sum(overdue))} — ${overdue.map(b => esc(b.name)).join(', ')}</div></div>` : ''}
@@ -567,10 +748,10 @@ views.bills = async el => {
     const status = !b.active ? '<span class="tag">Paused</span>' : n < 0 ? `<span class="tag red">${-n}d overdue</span>` : n === 0 ? '<span class="tag amber">Due today</span>' : n === 1 ? '<span class="tag amber">Tomorrow</span>' : `<span class="tag">in ${n}d</span>`;
     return `<div class="item bill-item" style="${b.active ? '' : 'opacity:.55'}">
       ${catBadge(b.icon || '🧾', b.color)}
-      <div class="grow"><div class="title">${esc(b.name)} ${b.autopay ? '<span class="tag green" title="Recorded automatically on the due date">Auto-pay</span>' : ''} ${b.unread_alerts ? `<span class="dot-red" title="${b.unread_alerts} unread alert(s)"></span>` : ''}</div>
+      <div class="grow"><div class="title"><a href="#" class="lnk" data-hist="${b.id}" title="Payment history">${esc(b.name)}</a> ${b.autopay ? '<span class="tag green" title="Recorded automatically on the due date">Auto-pay</span>' : ''} ${b.unread_alerts ? `<span class="dot-red" title="${b.unread_alerts} unread alert(s)"></span>` : ''}</div>
         <div class="meta">${FREQ_LABEL[b.frequency]} · ${fmtDate(b.next_due)} · ${esc(b.account_name || 'No account')}</div>
         <div class="meta faint">${ic('bell', 'ic-xs')} ${b.remind_days ? `${b.remind_days}d before` : 'on due date'}${b.last_paid ? ` · last paid ${fmtDate(b.last_paid)}` : ''}</div></div>
-      <div style="text-align:right"><div class="amt num">${money(b.amount)}</div>${status}</div>
+      <div style="text-align:right"><div class="amt num">${money(b.amount, { cur: b.currency })}</div>${status}</div>
       <div class="bill-actions">${b.active ? `<button class="btn sm primary" data-pay="${b.id}" title="Mark as paid">${ic('check')}<span class="hide-sm">Paid</span></button><button class="icon-btn" data-skip="${b.id}" title="Skip this cycle">${ic('skip')}</button>` : ''}<button class="icon-btn" data-hist="${b.id}" title="Payment history">${ic('clock')}</button><button class="icon-btn" data-edit="${b.id}" title="Edit">${ic('edit')}</button></div></div>`;
   };
   const group = (title, list, cls = '') => list.length ? `<div class="group-title ${cls}">${title} <span class="faint num">· ${money(sum(list))}</span></div><div class="list">${list.map(billItem).join('')}</div>` : '';
@@ -610,7 +791,7 @@ views.bills = async el => {
     });
   } else if (tab === 'history') {
     const byMonth = {}; payments.forEach(p => (byMonth[p.date.slice(0, 7)] = byMonth[p.date.slice(0, 7)] || []).push(p));
-    body.innerHTML = `<div class="card">${payments.length ? Object.entries(byMonth).map(([mm, ps]) => `<div class="group-title">${fmtMonth(mm)} <span class="faint num">· ${money(sum(ps))}</span></div><div class="list">${ps.map(p => `<div class="item">${catBadge(p.category_icon || 'receipt', p.category_color)}<div class="grow"><div class="title">${esc(p.bill_name)} ${p.note && p.note.startsWith('Auto-pay') ? '<span class="tag green">Auto</span>' : ''}</div><div class="meta">${fmtDate(p.date)} · ${esc(p.account_name)}${p.note ? ` · ${esc(p.note.split('·')[1] || '').trim()}` : ''}</div></div><div class="amt num">−${money(p.amount)}</div></div>`).join('')}</div>`).join('') : emptyState('🧾', 'No bill payments recorded in the last 12 months.')}</div>`;
+    body.innerHTML = `<div class="card">${payments.length ? Object.entries(byMonth).map(([mm, ps]) => `<div class="group-title">${fmtMonth(mm)} <span class="faint num">· ${money(sum(ps))}</span></div><div class="list">${ps.map(p => `<div class="item">${catBadge(p.category_icon || 'receipt', p.category_color)}<div class="grow"><div class="title">${esc(p.bill_name)} ${p.note && p.note.startsWith('Auto-pay') ? '<span class="tag green">Auto</span>' : ''}</div><div class="meta">${fmtDate(p.date)} · ${esc(p.account_name)}${p.note ? ` · ${esc(p.note.split('·')[1] || '').trim()}` : ''}</div></div><div class="amt num">−${money(p.amount, { cur: p.account_currency })}</div></div>`).join('')}</div>`).join('') : emptyState('🧾', 'No bill payments recorded in the last 12 months.')}</div>`;
   }
 
   $('#add', el).onclick = () => billModal();
@@ -620,7 +801,7 @@ views.bills = async el => {
   $$('[data-edit]', el).forEach(b => b.onclick = () => billModal(find(b.dataset.edit)));
   $$('[data-pay]', el).forEach(b => b.onclick = () => payBillModal(find(b.dataset.pay)));
   $$('[data-skip]', el).forEach(b => b.onclick = () => skipBill(find(b.dataset.skip)));
-  $$('[data-hist]', el).forEach(b => b.onclick = () => billHistoryModal(find(b.dataset.hist)));
+  $$('[data-hist]', el).forEach(b => b.onclick = e => { e.preventDefault(); billHistoryModal(find(b.dataset.hist)); });
 };
 const FREQ_LABEL = { weekly: 'Weekly', biweekly: 'Every 2 weeks', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' };
 const FREQ_PER_MONTH = { weekly: 52 / 12, biweekly: 26 / 12, monthly: 1, quarterly: 1 / 3, yearly: 1 / 12 };
@@ -726,8 +907,8 @@ async function pollNotifications() {
     if (latest > seen) {
       localStorage.setItem(key, latest);
       const { rows } = await api('GET', `/notifications?after=${seen}&limit=5`);
+      if (rows.length > 2) toast(`${rows.length} new reminders — tap the bell to see them`); else rows.forEach(n => toast(n.title));
       rows.reverse().forEach(n => {
-        toast(n.title);
         if (!IS_ELECTRON && S.notifDesktop !== false && 'Notification' in window && Notification.permission === 'granted') {
           navigator.serviceWorker?.getRegistration().then(reg => {
             const opts = { body: n.body || '', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: n.ref_key || 'md-' + n.id, data: { url: '/#/' + (n.link || 'notifications') } };
@@ -833,7 +1014,7 @@ function debtModal(d = null) {
 views.reports = async el => {
   const r0 = S.reportRange || { from: shiftMonth(thisMonth(), -11) + '-01', to: today() };
   const r = await api('GET', `/reports?from=${r0.from}&to=${r0.to}`);
-  const catTable = (rows, total) => rows.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Category</th><th class="r">Count</th><th class="r">Total</th><th class="r">Share</th></tr></thead><tbody>${rows.map(c => `<tr><td><span class="row" style="gap:8px">${catIcon(c.icon, 15)} ${esc(c.name)}</span></td><td class="r num">${c.count}</td><td class="r num">${money(c.total)}</td><td class="r num">${Math.round(c.total / (total || 1) * 100)}%</td></tr>`).join('')}</tbody></table></div>` : emptyState('📊', 'No data in this period');
+  const catTable = (rows, total, kind) => rows.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Category</th><th class="r">Count</th><th class="r">Total</th><th class="r">Share</th></tr></thead><tbody>${rows.map(c => `<tr><td><span class="row" style="gap:8px">${catIcon(c.icon, 15)} ${txLink(esc(c.name), { from: r.from, to: r.to, type: kind, category_id: c.id ?? 'none' })}</span></td><td class="r num">${c.count}</td><td class="r num">${money(c.total)}</td><td class="r num">${Math.round(c.total / (total || 1) * 100)}%</td></tr>`).join('')}</tbody></table></div>` : emptyState('📊', 'No data in this period');
   el.innerHTML = topbar('Reports', `${fmtDate(r.from)} – ${fmtDate(r.to)}`,
     `<div class="row wrap"><input class="input" type="date" id="r-from" value="${r.from}" style="width:auto"><input class="input" type="date" id="r-to" value="${r.to}" style="width:auto"><button class="btn" id="r-csv">${ic('download')}<span class="hide-sm">CSV</span></button></div>`) + `
   <div class="grid g-4">
@@ -844,15 +1025,15 @@ views.reports = async el => {
   </div>
   <div class="card" style="margin-top:16px"><div class="card-head"><h3>Income vs expenses by month</h3></div><div class="chart-box"><canvas id="c-m"></canvas></div></div>
   <div class="grid g-2" style="margin-top:16px">
-    <div class="card"><div class="card-head"><h3>Expenses by category</h3></div>${r.expenseByCategory.length ? '<div class="chart-box sm" style="margin-bottom:12px"><canvas id="c-e"></canvas></div>' : ''}${catTable(r.expenseByCategory, r.totals.expense)}</div>
+    <div class="card"><div class="card-head"><h3>Expenses by category</h3></div>${r.expenseByCategory.length ? '<div class="chart-box sm" style="margin-bottom:12px"><canvas id="c-e"></canvas></div>' : ''}${catTable(r.expenseByCategory, r.totals.expense, 'expense')}</div>
     <div class="stack">
-      <div class="card"><div class="card-head"><h3>Income by category</h3></div>${catTable(r.incomeByCategory, r.totals.income)}</div>
-      <div class="card"><div class="card-head"><h3>Top payees</h3></div>${r.topPayees.length ? `<div class="list">${r.topPayees.map((p, i) => `<div class="item"><span class="faint num" style="width:18px">${i + 1}</span><div class="grow"><div class="title">${esc(p.payee)}</div><div class="meta">${p.count} transactions</div></div><div class="amt num">${money(p.total)}</div></div>`).join('')}</div>` : emptyState('🏪', 'No payees yet')}</div>
+      <div class="card"><div class="card-head"><h3>Income by category</h3></div>${catTable(r.incomeByCategory, r.totals.income, 'income')}</div>
+      <div class="card"><div class="card-head"><h3>Top payees</h3></div>${r.topPayees.length ? `<div class="list">${r.topPayees.map((p, i) => `<div class="item"><span class="faint num" style="width:18px">${i + 1}</span><div class="grow"><div class="title">${txLink(esc(p.payee), { from: r.from, to: r.to, type: 'expense', search: p.payee })}</div><div class="meta">${p.count} transactions</div></div><div class="amt num">${money(p.total)}</div></div>`).join('')}</div>` : emptyState('🏪', 'No payees yet')}</div>
     </div>
   </div>
-  <div class="card" style="margin-top:16px"><div class="card-head"><h3>Monthly breakdown</h3></div><div class="table-wrap"><table class="tbl"><thead><tr><th>Month</th><th class="r">Income</th><th class="r">Expenses</th><th class="r">Net</th><th class="r">Savings rate</th></tr></thead><tbody>${r.monthly.slice().reverse().map(m => `<tr><td>${fmtMonth(m.month)}</td><td class="r num pos">${money(m.income)}</td><td class="r num neg">${money(m.expense)}</td><td class="r num">${money(m.net)}</td><td class="r num">${m.income ? Math.round(m.net / m.income * 100) : 0}%</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No data</td></tr>'}</tbody></table></div></div>`;
-  cashflowChart($('#c-m', el), r.monthly);
-  if (r.expenseByCategory.length) donutChart($('#c-e', el), r.expenseByCategory);
+  <div class="card" style="margin-top:16px"><div class="card-head"><h3>Monthly breakdown</h3></div><div class="table-wrap"><table class="tbl"><thead><tr><th>Month</th><th class="r">Income</th><th class="r">Expenses</th><th class="r">Net</th><th class="r">Savings rate</th></tr></thead><tbody>${r.monthly.slice().reverse().map(m => `<tr><td>${txLink(fmtMonth(m.month), monthBounds(m.month))}</td><td class="r num pos">${money(m.income)}</td><td class="r num neg">${money(m.expense)}</td><td class="r num">${money(m.net)}</td><td class="r num">${m.income ? Math.round(m.net / m.income * 100) : 0}%</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No data</td></tr>'}</tbody></table></div></div>`;
+  cashflowChart($('#c-m', el), r.monthly, (i, ds) => openTx({ ...monthBounds(r.monthly[i].month), type: ds === 0 ? 'income' : 'expense' }));
+  if (r.expenseByCategory.length) donutChart($('#c-e', el), r.expenseByCategory, i => openTx({ from: r.from, to: r.to, type: 'expense', category_id: r.expenseByCategory[i].id ?? 'none' }));
   const upd = () => { S.reportRange = { from: $('#r-from', el).value, to: $('#r-to', el).value }; route(); };
   $('#r-from', el).onchange = upd; $('#r-to', el).onchange = upd;
   $('#r-csv', el).onclick = () => {
@@ -869,7 +1050,7 @@ views.settings = async el => {
       <form class="card" id="profile"><div class="card-head"><h3>Profile</h3></div>
         <div class="field"><label>Name</label><input class="input" name="name" value="${esc(S.user.name)}"></div>
         <div class="field"><label>Email</label><input class="input" value="${esc(S.user.email)}" disabled></div>
-        <div class="field"><label>Currency</label><select class="input" name="currency">${CURRENCIES.map(c => opt(c, c, S.user.currency)).join('')}</select></div>
+        <div class="field"><label>Main currency</label><select class="input" name="currency">${currencyOptions(S.user.currency)}</select><span class="faint" style="font-size:12px">Totals, budgets and reports are shown in this currency. Each account can still have its own currency — see Currency Converter for rates.</span></div>
         <button class="btn primary">Save profile</button></form>
       <form class="card" id="notif-settings"><div class="card-head"><h3>${ic('bell', 'ic-sm')} Notifications & reminders</h3><button type="button" class="btn sm" id="n-test">Send test</button></div><div id="ns-body" class="muted">Loading…</div></form>
       <form class="card" id="pw"><div class="card-head"><h3>Change password</h3></div>
@@ -893,7 +1074,7 @@ views.settings = async el => {
     </div>
   </div>
   <p class="faint" style="text-align:center;font-size:12.5px;margin-top:28px">MoneyDesk 360 · v1.0</p>`;
-  $('#profile', el).onsubmit = guard(async e => { e.preventDefault(); const u = await api('PUT', '/me', Object.fromEntries(new FormData(e.target))); S.user = u; localStorage.setItem('md-user', JSON.stringify(u)); toast('Profile saved'); render(); });
+  $('#profile', el).onsubmit = guard(async e => { e.preventDefault(); const u = await api('PUT', '/me', Object.fromEntries(new FormData(e.target))); S.user = u; localStorage.setItem('md-user', JSON.stringify(u)); rememberProfile(S.token, u); S.fx = null; toast('Profile saved'); render(); });
   $('#pw', el).onsubmit = guard(async e => { e.preventDefault(); await api('PUT', '/me', Object.fromEntries(new FormData(e.target))); e.target.reset(); toast('Password changed'); });
   $('#bk', el).onclick = () => downloadFile('/backup', `moneydesk-backup-${today()}.json`);
   $('#rs', el).onchange = guard(async e => {
@@ -992,6 +1173,72 @@ function importModal() {
   });
 }
 
+// ================= currency converter & exchange rates =================
+async function updateRatesOnline() {
+  let data;
+  try {
+    const res = await fetch('https://open.er-api.com/v6/latest/USD', { cache: 'no-store' });
+    data = await res.json();
+  } catch { throw new Error('Could not reach the exchange-rate service. Check your internet connection, or enter rates manually.'); }
+  if (!data || data.result !== 'success' || !data.rates) throw new Error('The exchange-rate service did not return rates. Try again later.');
+  const pick = {}; CURRENCIES.forEach(c => { if (data.rates[c]) pick[c] = data.rates[c]; });
+  S.fx = { ...(await api('PUT', '/fx', { rates: pick, source: 'online' })), fetched: data.time_last_update_utc };
+  return S.fx;
+}
+views.currency = async el => {
+  S.fx = await api('GET', '/fx');
+  const main = S.user.currency;
+  const st = S.convState || (S.convState = { amount: 1000, from: main === 'SAR' ? 'SAR' : main, to: main === 'PHP' ? 'SAR' : 'PHP' });
+  const updated = S.fx.updated_at ? new Date(S.fx.updated_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : null;
+  el.innerHTML = topbar('Currency Converter', `Main currency: ${curLabel(main)}`,
+    `<div class="row wrap"><button class="btn primary" id="fx-online">${svgIcon('globe', 17)}Update rates online</button></div>`) + `
+  <div class="grid g-main">
+    <div class="stack">
+      <div class="card">
+        <div class="card-head"><h3>Convert</h3></div>
+        <div class="conv">
+          <div class="field"><label>Amount</label><input class="input num" id="c-amt" type="number" step="any" min="0" inputmode="decimal" value="${esc(st.amount)}" style="font-size:22px;font-weight:700"></div>
+          <div class="conv-row">
+            <div class="field" style="flex:1"><label>From</label><select class="input" id="c-from">${currencyOptions(st.from)}</select></div>
+            <button class="icon-btn conv-swap" id="c-swap" title="Swap currencies">${svgIcon('transfer', 20)}</button>
+            <div class="field" style="flex:1"><label>To</label><select class="input" id="c-to">${currencyOptions(st.to)}</select></div>
+          </div>
+          <div class="conv-result" id="c-res"></div>
+          <div class="row wrap" id="c-quick" style="gap:6px;margin-top:12px">${['SAR', 'USD', 'PHP', 'AED', 'EUR'].map(c => `<button class="btn sm" data-qc="${c}">${c}</button>`).join('')}</div>
+        </div>
+      </div>
+      <div class="card"><div class="card-head"><h3>Quick table</h3><span class="muted" style="font-size:13px" id="qt-title"></span></div><div class="table-wrap"><table class="tbl" id="qt"></table></div></div>
+    </div>
+    <div class="card" style="align-self:start">
+      <div class="card-head"><h3>Exchange rates</h3><span class="tag ${S.fx.source === 'online' ? 'green' : ''}">${S.fx.source === 'online' ? 'Online' : S.fx.source === 'manual' ? 'Edited' : 'Default'}</span></div>
+      <p class="muted" style="margin-top:0;font-size:13px">${updated ? `Last updated ${esc(updated)}.` : 'Using approximate built-in rates.'} Tap <strong>Update rates online</strong> when you have internet, or type your own rate (for example your bank's or remittance rate).</p>
+      <div class="list rates">${CURRENCIES.filter(c => c !== main).map(c => `<div class="item" style="gap:10px"><div class="cur-badge">${c}</div><div class="grow"><div class="title" style="font-size:14px">${esc(CURRENCY_NAMES[c] || c)}</div><div class="meta">1 ${c} = <span class="num">${fxConvert(1, c, main).toFixed(4)}</span> ${main}</div></div>
+        <input class="input num rate-in" data-rate="${c}" type="number" step="any" min="0" value="${+fxConvert(1, c, main).toPrecision(6)}" title="${main} per 1 ${c}" style="width:120px;min-height:36px;padding:6px 8px"></div>`).join('')}</div>
+      <div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn primary" id="fx-save">Save rates</button><button class="btn" id="fx-reset">Reset to defaults</button><button class="btn" id="fx-recalc" title="Re-value all past transactions at today's rates">Re-value history</button></div>
+      <div class="faint" style="font-size:12px;margin-top:8px">New transactions use the rate of the day they are recorded. "Re-value history" converts all past transactions again with the current rates.</div>
+    </div>
+  </div>`;
+  const draw = () => {
+    st.amount = Number($('#c-amt', el).value) || 0; st.from = $('#c-from', el).value; st.to = $('#c-to', el).value;
+    const out = fxConvert(st.amount, st.from, st.to), rate = fxConvert(1, st.from, st.to);
+    $('#c-res', el).innerHTML = `<div class="muted num" style="font-size:15px">${money(st.amount, { cur: st.from })} =</div><div class="num" style="font-size:34px;font-weight:800;letter-spacing:-.02em">${money(out, { cur: st.to })}</div><div class="faint num" style="font-size:13px">1 ${st.from} = ${rate.toFixed(4)} ${st.to} · 1 ${st.to} = ${(1 / (rate || 1)).toFixed(4)} ${st.from}</div>`;
+    $('#qt-title', el).textContent = `${st.from} → ${st.to}`;
+    $('#qt', el).innerHTML = `<thead><tr><th>${st.from}</th><th class="r">${st.to}</th></tr></thead><tbody>${[1, 10, 50, 100, 500, 1000, 5000, 10000].map(v => `<tr><td class="num">${money(v, { cur: st.from, whole: true })}</td><td class="r num">${money(fxConvert(v, st.from, st.to), { cur: st.to })}</td></tr>`).join('')}</tbody>`;
+  };
+  ['#c-amt', '#c-from', '#c-to'].forEach(sel => $(sel, el).addEventListener('input', draw));
+  $('#c-swap', el).onclick = () => { const a = $('#c-from', el).value; $('#c-from', el).value = $('#c-to', el).value; $('#c-to', el).value = a; draw(); };
+  $$('[data-qc]', el).forEach(b => b.onclick = () => { $('#c-to', el).value = b.dataset.qc; draw(); });
+  $('#fx-online', el).onclick = guard(async () => { const b = $('#fx-online', el); b.disabled = true; b.textContent = 'Updating…'; try { await updateRatesOnline(); toast('Exchange rates updated'); route(); } finally { b.disabled = false; } });
+  $('#fx-save', el).onclick = guard(async () => {
+    const mainPerUsd = S.fx.rates[main]; const rates = {};
+    $$('[data-rate]', el).forEach(i => { const v = Number(i.value); if (v > 0) rates[i.dataset.rate] = mainPerUsd / v; });
+    S.fx = await api('PUT', '/fx', { rates, source: 'manual' }); toast('Rates saved'); route();
+  });
+  $('#fx-reset', el).onclick = guard(async () => { if (!confirm('Go back to the built-in approximate rates?')) return; S.fx = await api('DELETE', '/fx'); toast('Rates reset'); route(); });
+  $('#fx-recalc', el).onclick = guard(async () => { if (!confirm(`Convert all past transactions into ${main} again using the current rates? Totals and reports will change to match today's rates.`)) return; await api('POST', '/fx/recalc'); toast('History re-valued'); });
+  draw();
+};
+
 // ================= Advanced & Master Financial Plan =================
 const NEED_NAMES = ['groceries', 'rent & housing', 'utilities', 'transport & fuel', 'health', 'education', 'insurance', 'phone & internet', 'fees & charges', 'family support', 'charity'];
 const fv = (pv, pmt, rate, months) => { const r = rate / 1200; if (!r) return pv + pmt * months; const g = Math.pow(1 + r, months); return pv * g + pmt * (g - 1) / r; };
@@ -1028,10 +1275,10 @@ function planModel(d, p) {
   const income = numOr(p.income_override, d.avgIncome), expense = numOr(p.expense_override, d.avgExpense);
   const surplus = income - expense;
   const acc = d.accounts;
-  const liquid = acc.filter(a => ['bank', 'cash', 'wallet', 'savings', 'other'].includes(a.type) && a.balance > 0).reduce((s, a) => s + a.balance, 0);
-  const investAcc = acc.filter(a => a.type === 'investment').reduce((s, a) => s + a.balance, 0);
+  const liquid = acc.filter(a => ['bank', 'cash', 'wallet', 'savings', 'other'].includes(a.type) && (a.balance_main ?? a.balance) > 0).reduce((s, a) => s + (a.balance_main ?? a.balance), 0);
+  const investAcc = acc.filter(a => a.type === 'investment').reduce((s, a) => s + (a.balance_main ?? a.balance), 0);
   const invest = numOr(p.current_investments, investAcc);
-  const cards = acc.filter(a => a.balance < 0).map(a => ({ name: a.name, balance: -a.balance, rate: p.card_apr, min: Math.max(-a.balance * p.card_min_pct / 100, Math.min(100, -a.balance)), card: true }));
+  const cards = acc.filter(a => (a.balance_main ?? a.balance) < 0).map(a => ({ name: a.name, balance: -(a.balance_main ?? a.balance), rate: p.card_apr, min: Math.max(-(a.balance_main ?? a.balance) * p.card_min_pct / 100, Math.min(100, -(a.balance_main ?? a.balance))), card: true }));
   const loans = d.debts.filter(x => x.direction === 'owe' && x.principal > x.paid).map(x => { const bal = x.principal - x.paid; return { name: x.name, balance: bal, rate: x.interest_rate || 0, min: x.min_payment || Math.max(bal * 0.03, Math.min(100, bal)) }; });
   const debts = [...cards, ...loans];
   const debtTotal = debts.reduce((s, x) => s + x.balance, 0);
@@ -1039,7 +1286,7 @@ function planModel(d, p) {
   const highDebts = debts.filter(x => x.card || x.rate >= p.high_interest_rate);
   const highTotal = highDebts.reduce((s, x) => s + x.balance, 0);
   const receivable = d.debts.filter(x => x.direction === 'owed').reduce((s, x) => s + Math.max(0, x.principal - x.paid), 0);
-  const netWorth = liquid + invest - debtTotal + receivable - acc.filter(a => a.balance < 0 && a.type !== 'credit').reduce((s, a) => s - a.balance, 0) * 0;
+  const netWorth = liquid + invest - debtTotal + receivable - acc.filter(a => (a.balance_main ?? a.balance) < 0 && a.type !== 'credit').reduce((s, a) => s - (a.balance_main ?? a.balance), 0) * 0;
   const efMonths = expense ? liquid / expense : 0;
   const efTarget = expense * p.emergency_months;
   const savingsRate = income ? surplus / income * 100 : 0;
@@ -1328,7 +1575,7 @@ PLAN_RENDER.forecast = root => {
 function zakatModel(d, p, m) {
   const cash = m.liquid, inv = m.invest, rec = p.include_receivables ? m.receivable : 0;
   const goldVal = (Number(p.gold_grams) || 0) * (Number(p.gold_price) || 0), silverVal = (Number(p.silver_grams) || 0) * (Number(p.silver_price) || 0);
-  const card = p.deduct_card_debt ? d.accounts.filter(a => a.balance < 0).reduce((s, a) => s - a.balance, 0) : 0;
+  const card = p.deduct_card_debt ? d.accounts.filter(a => (a.balance_main ?? a.balance) < 0).reduce((s, a) => s - (a.balance_main ?? a.balance), 0) : 0;
   const assets = cash + inv + rec + goldVal + silverVal + (Number(p.zakat_other_assets) || 0);
   const liab = card + (Number(p.zakat_liabilities) || 0);
   const net = Math.max(0, assets - liab);
@@ -1440,9 +1687,11 @@ const downloadFile = guard(async (url, name) => { const res = await api('GET', u
 async function route() {
   const name = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('?')[0];
   if (!S.token) return renderAuth(name === 'register' ? 'register' : 'login');
+  if (S.addingProfile) return;
   if (name === 'login' || name === 'register') { location.hash = '#/dashboard'; return; }
   const view = views[name] ? name : 'dashboard';
   const navKey = view === 'plan-report' ? 'plan' : view;
+  if (view !== 'transactions') S.txBack = null;
   destroyCharts(); closeModal();
   renderShell(navKey);
   paintBadge();
@@ -1452,7 +1701,23 @@ async function route() {
 }
 function render() { route(); }
 window.addEventListener('hashchange', route);
-route();
+if (S.token && S.user && !getProfiles().some(p => p.id === S.user.id)) rememberProfile(S.token, S.user);
+async function demoBoot() {
+  // Live demo: build a sample household on first open (data stays in this browser)
+  $('#app').innerHTML = `<div class="empty" style="padding-top:30vh"><div class="big"><span class="empty-ic">${svgIcon('sparkles', 28, 1.7)}</span></div><div style="font-weight:600;font-size:17px;color:var(--text)">Preparing the MoneyDesk 360 demo…</div><div>Creating sample accounts, bills, goals and a second user</div></div>`;
+  const reg = async (name, email, currency) => { try { return await api('POST', '/auth/register', { name, email, password: 'demo1234', currency }, { token: 'none' }); } catch { return api('POST', '/auth/login', { email, password: 'demo1234' }, { token: 'none' }); } };
+  const ana = await reg('Ana Santos', 'ana@demo.moneydesk360.app', 'PHP'); saveSession(ana); await api('POST', '/demo');
+  const me = await reg('Marlon Santos', 'marlon@demo.moneydesk360.app', 'SAR'); saveSession(me); await api('POST', '/demo');
+  const usd = await api('POST', '/accounts', { name: 'USD Savings', type: 'savings', opening_balance: 2500, currency: 'USD', color: '#2563eb' });
+  const php = await api('POST', '/accounts', { name: 'GCash (Philippines)', type: 'wallet', opening_balance: 4200, currency: 'PHP', color: '#0891b2' });
+  const bank = (await api('GET', '/accounts')).find(a => a.name === 'Main Bank Account');
+  if (bank) await api('POST', '/transactions', { type: 'transfer', amount: 1500, account_id: bank.id, to_account_id: php.id, payee: 'Send money home', date: today() });
+  await api('POST', '/transactions', { type: 'expense', amount: 45, account_id: usd.id, payee: 'Online course (USD)', date: today() });
+  localStorage.setItem('md-last-email', 'marlon@demo.moneydesk360.app');
+  location.hash = '#/dashboard'; route(); setTimeout(pollNotifications, 800);
+}
+if (window.MD_DEMO) { window.confirm = () => true; window.alert = () => {}; }
+if (window.MD_DEMO && !S.token && location.hash !== '#/register') demoBoot().catch(e => { console.error(e); route(); }); else route();
 if (S.token) {
   pollNotifications();
   try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz && S.user && S.user.tz !== tz) api('PUT', '/me', { tz }).then(u => { S.user = u; localStorage.setItem('md-user', JSON.stringify(u)); }).catch(() => {}); } catch {}

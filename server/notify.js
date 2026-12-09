@@ -109,8 +109,7 @@ function recordBillPayment(userId, bill, { amount, date, account_id, auto } = {}
   if (!db.get('SELECT id FROM accounts WHERE id=? AND user_id=?', [acc, userId])) throw Object.assign(new Error('Invalid account'), { status: 400 });
   const paidDate = date || localNow(db.get('SELECT tz FROM users WHERE id=?', [userId])?.tz).date;
   const next = addPeriod(bill.next_due, bill.frequency);
-  db.run('INSERT INTO transactions(user_id,type,amount,account_id,category_id,date,payee,note,bill_id) VALUES(?,?,?,?,?,?,?,?,?)',
-    [userId, 'expense', round2(amount || bill.amount), acc, bill.category_id, paidDate, bill.payee || bill.name, `${auto ? 'Auto-pay' : 'Bill payment'} · due ${bill.next_due}`, bill.id]);
+  require('./fx').insertTx(userId, { type: 'expense', amount: round2(amount || bill.amount), account_id: acc, category_id: bill.category_id, date: paidDate, payee: bill.payee || bill.name, note: `${auto ? 'Auto-pay' : 'Bill payment'} · due ${bill.next_due}`, bill_id: bill.id });
   db.run('UPDATE bills SET next_due=? WHERE id=?', [next, bill.id]);
   markRefRead(userId, 'bill', bill.id);
   return next;
@@ -169,7 +168,7 @@ function checkUser(userId) {
 
   // --- Budgets ---
   if (s.budgets) {
-    db.all(`SELECT b.*, c.name AS category_name, COALESCE((SELECT SUM(amount) FROM transactions WHERE user_id=b.user_id AND category_id=b.category_id AND type='expense' AND date BETWEEN ? AND ?),0) AS spent
+    db.all(`SELECT b.*, c.name AS category_name, COALESCE((SELECT SUM(amount_main) FROM transactions WHERE user_id=b.user_id AND category_id=b.category_id AND type='expense' AND date BETWEEN ? AND ?),0) AS spent
       FROM budgets b JOIN categories c ON c.id=b.category_id WHERE b.user_id=?`, [ym + '-01', monthEnd, userId]).forEach(b => {
       const pct = b.amount ? Math.round(b.spent / b.amount * 100) : 0;
       if (pct >= 100) create(userId, { type: 'budget', severity: 'danger', title: `Over budget: ${b.category_name}`, body: `You've spent ${fmtMoney(b.spent, cur)} of your ${fmtMoney(b.amount, cur)} budget (${pct}%).`, link: 'budgets', ref_type: 'budget', ref_id: b.id, ref_key: `budget:${b.id}:${ym}:over` });
@@ -182,9 +181,10 @@ function checkUser(userId) {
     db.all(`SELECT a.*, a.opening_balance
       + COALESCE((SELECT SUM(amount) FROM transactions WHERE account_id=a.id AND type='income'),0)
       - COALESCE((SELECT SUM(amount) FROM transactions WHERE account_id=a.id AND type IN ('expense','transfer')),0)
-      + COALESCE((SELECT SUM(amount) FROM transactions WHERE to_account_id=a.id AND type='transfer'),0) AS balance
+      + COALESCE((SELECT SUM(COALESCE(to_amount, amount)) FROM transactions WHERE to_account_id=a.id AND type='transfer'),0) AS balance
       FROM accounts a WHERE a.user_id=? AND a.archived=0 AND a.type NOT IN ('credit','investment')`, [userId]).forEach(a => {
-      if (a.balance < s.low_balance_amount) create(userId, { type: 'low_balance', severity: 'warning', title: `Low balance: ${a.name}`, body: `Balance is ${fmtMoney(a.balance, cur)}, below your ${fmtMoney(s.low_balance_amount, cur)} alert level.`, link: 'accounts', ref_type: 'account', ref_id: a.id, ref_key: `low:${a.id}:${ym}-w${Math.ceil(+today.slice(8) / 7)}` });
+      const fxm = require('./fx'); const acur = a.currency || cur; const balMain = fxm.convert(a.balance, acur, cur, userId);
+      if (balMain < s.low_balance_amount) create(userId, { type: 'low_balance', severity: 'warning', title: `Low balance: ${a.name}`, body: `Balance is ${fmtMoney(a.balance, acur)}, below your ${fmtMoney(s.low_balance_amount, cur)} alert level.`, link: 'accounts', ref_type: 'account', ref_id: a.id, ref_key: `low:${a.id}:${ym}-w${Math.ceil(+today.slice(8) / 7)}` });
     });
   }
 
@@ -224,9 +224,9 @@ function checkZakat(userId, today) {
 
 function onTransaction(userId, tx) {
   const s = getSettings(userId);
-  if (s.large_tx && s.large_tx_amount > 0 && tx.type === 'expense' && tx.amount >= s.large_tx_amount) {
+  if (s.large_tx && s.large_tx_amount > 0 && tx.type === 'expense' && (tx.amount_main ?? tx.amount) >= s.large_tx_amount) {
     const cur = db.get('SELECT currency FROM users WHERE id=?', [userId]).currency;
-    create(userId, { type: 'large_tx', severity: 'info', title: `Large expense: ${fmtMoney(tx.amount, cur)}`, body: `${tx.payee || tx.category_name || 'Expense'} from ${tx.account_name} on ${fmtDate(tx.date)}.`, link: 'transactions', ref_type: 'transaction', ref_id: tx.id, ref_key: `tx:${tx.id}:large` });
+    create(userId, { type: 'large_tx', severity: 'info', title: `Large expense: ${fmtMoney(tx.amount, tx.account_currency || cur)}`, body: `${tx.payee || tx.category_name || 'Expense'} from ${tx.account_name} on ${fmtDate(tx.date)}.`, link: 'transactions', ref_type: 'transaction', ref_id: tx.id, ref_key: `tx:${tx.id}:large` });
   }
   try { checkUser(userId); } catch (e) { console.warn('check failed', e.message); }
 }

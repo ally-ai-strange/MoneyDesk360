@@ -293,3 +293,48 @@ svg:not([width]):not([class*=ic-]) { max-width: 24px; max-height: 24px; }
 .banner.info-b { background: color-mix(in srgb, var(--blue) 8%, var(--surface)); border-color: color-mix(in srgb, var(--blue) 28%, transparent); }
 .banner.info-b > svg { color: var(--blue); flex: none; }
 @media (max-width: 760px) { .banner.info-b { flex-wrap: wrap; } .banner.info-b .btn { margin-left: 32px; } }
+
+/* ---------- currency ---------- */
+.conv-row { display: flex; align-items: flex-end; gap: 8px; }
+.conv-swap { width: 44px; height: 44px; margin-bottom: 14px; border: 1px solid var(--border); background: var(--surface-2); color: var(--brand); }
+.conv-result { margin-top: 4px; padding: 16px; border-radius: 12px; background: color-mix(in srgb, var(--brand) 8%, var(--surface-2)); border: 1px solid color-mix(in srgb, var(--brand) 25%, var(--border)); }
+.cur-badge { width: 46px; height: 32px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; font-size: 12.5px; background: var(--surface-2); border: 1px solid var(--border); color: var(--brand); flex: none; }
+.rates { max-height: 520px; overflow-y: auto; }
+
+/* ---------- users / household ---------- */
+.chip-btn { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; border: none; background: none; cursor: pointer; padding: 4px; border-radius: 10px; color: inherit; }
+.chip-btn:hover { background: var(--surface-2); }
+.m-avatar { width: 32px; height: 32px; font-size: 12.5px; border: none; cursor: pointer; }
+.hh-total { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-end; padding: 4px 0 14px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+.hh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.hh-member { display: flex; gap: 12px; align-items: center; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); cursor: pointer; color: inherit; font: inherit; }
+.hh-member:hover { border-color: var(--brand); }
+.hh-member.me { border-color: color-mix(in srgb, var(--brand) 50%, var(--border)); background: color-mix(in srgb, var(--brand) 6%, var(--surface-2)); cursor: default; }
+.hh-member .title { font-weight: 600; } .hh-member .meta { font-size: 12.5px; color: var(--muted); }
+
+.amt-row { display: flex; gap: 8px; }
+.amt-row .cur-pick { width: 96px; flex: none; font-weight: 700; color: var(--brand); padding-right: 6px; }
+.amt-row .cur-pick:disabled { opacity: .6; }
+
+/* clickable names */
+.lnk { color: inherit; text-decoration: none; border-bottom: 1px dashed color-mix(in srgb, var(--brand) 55%, transparent); cursor: pointer; }
+.lnk:hover, .lnk:focus-visible { color: var(--brand); border-bottom-style: solid; outline: none; }
+.title .lnk, strong .lnk { font-weight: inherit; }
+
+/* transaction history */
+.hist-card { border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; background: var(--surface-2); }
+.hist-card:empty { display: none; }
+.hist-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.hist-head h3 { font-size: 15px; display: flex; align-items: center; gap: 6px; margin: 0; flex-wrap: wrap; }
+.hist-head h3 svg { color: var(--brand); }
+.hist-range { padding: 2px; } .hist-range button { padding: 5px 10px; font-size: 12.5px; }
+.hist-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.hist-stats div { display: flex; flex-direction: column; gap: 1px; }
+.hist-stats span { font-size: 12px; color: var(--muted); }
+.hist-stats strong { font-size: 16px; }
+.hist-stats em { font-style: normal; font-size: 11.5px; color: var(--faint); }
+.hist-chart { height: 170px; }
+.back-link { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px; font-weight: 600; color: var(--brand); margin-bottom: 8px; }
+.back-link svg { width: 16px; height: 16px; }
+@media (max-width: 760px) { .hist-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hist-chart { height: 150px; } }
+.g-3.keep .stat .value { overflow-wrap: normal !important; white-space: nowrap; font-size: 13px !important; }

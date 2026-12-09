@@ -7,12 +7,14 @@ const jwt = require('jsonwebtoken');
 const db = require('./db');
 const notify = require('./notify');
 const plan = require('./plan');
+const fx = require('./fx');
 
 // ---------- helpers ----------
 const today = () => new Date().toISOString().slice(0, 10);
 const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
 const num = v => (v === '' || v === null || v === undefined ? null : Number(v));
 const validTz = tz => { try { if (!tz) return null; new Intl.DateTimeFormat('en', { timeZone: tz }); return tz; } catch { return null; } };
+const curCode = c => (/^[A-Z]{3}$/.test(String(c || '').toUpperCase()) ? String(c).toUpperCase() : null);
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const wrap = fn => (req, res, next) => { try { const r = fn(req, res, next); if (r !== undefined) res.json(r); } catch (e) { next(e); } };
 
@@ -46,14 +48,15 @@ const LEGACY_ICON_MAP = {"💼": "briefcase", "🏢": "building", "📈": "trend
 function migrateIcons() { try { Object.entries(LEGACY_ICON_MAP).forEach(([e, k]) => db.run('UPDATE categories SET icon=? WHERE icon=?', [k, e])); } catch (e) { console.warn('icon migration', e.message); } }
 
 function balances(userId) {
-  return db.all(`
+  const rows = db.all(`
     SELECT a.*,
       a.opening_balance
       + COALESCE((SELECT SUM(amount) FROM transactions WHERE account_id=a.id AND type='income'),0)
       - COALESCE((SELECT SUM(amount) FROM transactions WHERE account_id=a.id AND type IN ('expense','transfer')),0)
-      + COALESCE((SELECT SUM(amount) FROM transactions WHERE to_account_id=a.id AND type='transfer'),0) AS balance
-    FROM accounts a WHERE a.user_id=? ORDER BY a.archived, a.name`, [userId])
-    .map(a => ({ ...a, balance: round2(a.balance) }));
+      + COALESCE((SELECT SUM(COALESCE(to_amount, amount)) FROM transactions WHERE to_account_id=a.id AND type='transfer'),0) AS balance
+    FROM accounts a WHERE a.user_id=? ORDER BY a.archived, a.name`, [userId]);
+  const main = fx.mainCurrency(userId), r = fx.rates(userId);
+  return rows.map(a => { const cur = a.currency || main; const bal = round2(a.balance); return { ...a, currency: cur, balance: bal, balance_main: round2(fx.convert(bal, cur, main, userId, r)) }; });
 }
 
 function owns(table, id, userId) {
@@ -80,6 +83,7 @@ function validateTx(b, userId) {
 // ---------- app ----------
 function createApp({ jwtSecret }) {
   migrateIcons();
+  fx.backfill();
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '10mb' }));
@@ -157,6 +161,11 @@ function createApp({ jwtSecret }) {
     }
     db.run('UPDATE users SET name=COALESCE(?,name), currency=COALESCE(?,currency), month_start=COALESCE(?,month_start), tz=COALESCE(?,tz) WHERE id=?',
       [name || null, currency || null, num(month_start), validTz(tz), U(req)]);
+    if (currency && currency !== req.user.currency) {
+      // accounts that silently followed the old main currency keep it explicitly, then history is re-valued
+      db.run('UPDATE accounts SET currency=? WHERE user_id=? AND currency IS NULL', [req.user.currency, U(req)]);
+      fx.recalc(U(req));
+    }
     return publicUser(db.get('SELECT * FROM users WHERE id=?', [U(req)]));
   }));
 
@@ -165,14 +174,17 @@ function createApp({ jwtSecret }) {
   app.post('/api/accounts', wrap(req => {
     const b = req.body || {};
     if (!b.name) throw new HttpError(400, 'Account name is required');
-    const { id } = db.run('INSERT INTO accounts(user_id,name,type,opening_balance,credit_limit,color) VALUES(?,?,?,?,?,?)',
-      [U(req), b.name.trim(), b.type || 'bank', round2(b.opening_balance), num(b.credit_limit), b.color || '#0f766e']);
+    const { id } = db.run('INSERT INTO accounts(user_id,name,type,opening_balance,credit_limit,color,currency) VALUES(?,?,?,?,?,?,?)',
+      [U(req), b.name.trim(), b.type || 'bank', round2(b.opening_balance), num(b.credit_limit), b.color || '#0f766e', curCode(b.currency) || req.user.currency]);
     return balances(U(req)).find(a => a.id === id);
   }));
   app.put('/api/accounts/:id', wrap(req => {
     const b = req.body || {}; owns('accounts', req.params.id, U(req));
-    db.run('UPDATE accounts SET name=?,type=?,opening_balance=?,credit_limit=?,color=?,archived=? WHERE id=? AND user_id=?',
-      [b.name, b.type, round2(b.opening_balance), num(b.credit_limit), b.color, b.archived ? 1 : 0, req.params.id, U(req)]);
+    const before = db.get('SELECT currency FROM accounts WHERE id=?', [req.params.id]);
+    const cur = curCode(b.currency) || before.currency || req.user.currency;
+    db.run('UPDATE accounts SET name=?,type=?,opening_balance=?,credit_limit=?,color=?,archived=?,currency=? WHERE id=? AND user_id=?',
+      [b.name, b.type, round2(b.opening_balance), num(b.credit_limit), b.color, b.archived ? 1 : 0, cur, req.params.id, U(req)]);
+    if ((before.currency || req.user.currency) !== cur) fx.recalc(U(req));
     return balances(U(req)).find(a => a.id === Number(req.params.id));
   }));
   app.delete('/api/accounts/:id', wrap(req => {
@@ -211,11 +223,32 @@ function createApp({ jwtSecret }) {
 
   // ---- transactions ----
   const TX_SELECT = `SELECT t.*, c.name AS category_name, c.color AS category_color, c.icon AS category_icon,
-      a.name AS account_name, ta.name AS to_account_name
+      a.name AS account_name, ta.name AS to_account_name, COALESCE(a.currency, (SELECT currency FROM users WHERE id=t.user_id)) AS account_currency, COALESCE(ta.currency, (SELECT currency FROM users WHERE id=t.user_id)) AS to_account_currency
     FROM transactions t
     LEFT JOIN categories c ON c.id=t.category_id
     LEFT JOIN accounts a ON a.id=t.account_id
     LEFT JOIN accounts ta ON ta.id=t.to_account_id`;
+
+  // month-by-month history for the current filter (ignores the date range)
+  app.get('/api/transactions/history', wrap(req => {
+    const q = req.query; const where = ['t.user_id=?']; const p = [U(req)];
+    if (q.type) { where.push('t.type=?'); p.push(q.type); } else where.push("t.type IN ('income','expense')");
+    if (q.account_id) { where.push('(t.account_id=? OR t.to_account_id=?)'); p.push(q.account_id, q.account_id); }
+    if (q.category_id === 'none') where.push('t.category_id IS NULL');
+    else if (q.category_id) { where.push('t.category_id=?'); p.push(q.category_id); }
+    if (q.search) { where.push("(t.payee LIKE ? OR t.note LIKE ? OR t.tags LIKE ? OR c.name LIKE ?)"); const s = `%${q.search}%`; p.push(s, s, s, s); }
+    const months = Math.min(Math.max(Number(q.months) || 12, 3), 36);
+    const now = notify.localNow(req.user.tz).date; const [y, m] = now.split('-').map(Number);
+    const keys = []; for (let i = months - 1; i >= 0; i--) keys.push(new Date(Date.UTC(y, m - 1 - i, 1)).toISOString().slice(0, 7));
+    where.push('t.date>=?'); p.push(keys[0] + '-01');
+    const rows = db.all(`SELECT substr(t.date,1,7) month,
+        COALESCE(SUM(CASE WHEN t.type='income' THEN t.amount_main END),0) income,
+        COALESCE(SUM(CASE WHEN t.type='expense' THEN t.amount_main END),0) expense, COUNT(*) count
+      FROM transactions t LEFT JOIN categories c ON c.id=t.category_id WHERE ${where.join(' AND ')} GROUP BY month`, p);
+    const byM = Object.fromEntries(rows.map(r => [r.month, r]));
+    const first = db.get(`SELECT MIN(t.date) d FROM transactions t LEFT JOIN categories c ON c.id=t.category_id WHERE ${where.slice(0, -1).join(' AND ')}`, p.slice(0, -1));
+    return { months: keys.map(k => ({ month: k, income: round2(byM[k]?.income), expense: round2(byM[k]?.expense), count: byM[k]?.count || 0 })), first: first?.d || null };
+  }));
 
   app.get('/api/transactions', wrap(req => {
     const q = req.query; const where = ['t.user_id=?']; const p = [U(req)];
@@ -223,25 +256,30 @@ function createApp({ jwtSecret }) {
     if (q.to) { where.push('t.date<=?'); p.push(q.to); }
     if (q.type) { where.push('t.type=?'); p.push(q.type); }
     if (q.account_id) { where.push('(t.account_id=? OR t.to_account_id=?)'); p.push(q.account_id, q.account_id); }
-    if (q.category_id) { where.push('t.category_id=?'); p.push(q.category_id); }
+    if (q.category_id === 'none') where.push('t.category_id IS NULL');
+    else if (q.category_id) { where.push('t.category_id=?'); p.push(q.category_id); }
     if (q.search) { where.push("(t.payee LIKE ? OR t.note LIKE ? OR t.tags LIKE ? OR c.name LIKE ?)"); const s = `%${q.search}%`; p.push(s, s, s, s); }
     const limit = Math.min(Number(q.limit) || 500, 5000);
     const rows = db.all(`${TX_SELECT} WHERE ${where.join(' AND ')} ORDER BY t.date DESC, t.id DESC LIMIT ${limit}`, p);
     const totals = db.get(`SELECT
-        COALESCE(SUM(CASE WHEN t.type='income' THEN t.amount END),0) AS income,
-        COALESCE(SUM(CASE WHEN t.type='expense' THEN t.amount END),0) AS expense, COUNT(*) AS count
+        COALESCE(SUM(CASE WHEN t.type='income' THEN t.amount_main END),0) AS income,
+        COALESCE(SUM(CASE WHEN t.type='expense' THEN t.amount_main END),0) AS expense, COUNT(*) AS count
       FROM transactions t LEFT JOIN categories c ON c.id=t.category_id WHERE ${where.join(' AND ')}`, p);
     return { rows, totals: { income: round2(totals.income), expense: round2(totals.expense), net: round2(totals.income - totals.expense), count: totals.count } };
   }));
   app.post('/api/transactions', wrap(req => {
-    const { id } = db.run('INSERT INTO transactions(user_id,type,amount,account_id,to_account_id,category_id,date,payee,note,tags) VALUES(?,?,?,?,?,?,?,?,?,?)', [U(req), ...validateTx(req.body || {}, U(req))]);
+    const v = validateTx(req.body || {}, U(req));
+    const { id } = fx.insertTx(U(req), { type: v[0], amount: v[1], account_id: v[2], to_account_id: v[3], category_id: v[4], date: v[5], payee: v[6], note: v[7], tags: v[8], to_amount: req.body?.to_amount, orig_currency: req.body?.orig_currency, orig_amount: req.body?.orig_amount });
     const row = db.get(`${TX_SELECT} WHERE t.id=?`, [id]);
     notify.onTransaction(U(req), row);
     return row;
   }));
   app.put('/api/transactions/:id', wrap(req => {
     owns('transactions', req.params.id, U(req));
-    db.run('UPDATE transactions SET type=?,amount=?,account_id=?,to_account_id=?,category_id=?,date=?,payee=?,note=?,tags=? WHERE id=? AND user_id=?', [...validateTx(req.body || {}, U(req)), req.params.id, U(req)]);
+    const v = validateTx(req.body || {}, U(req));
+    const m = fx.txAmounts(U(req), { type: v[0], amount: v[1], account_id: v[2], to_account_id: v[3], to_amount: req.body?.to_amount });
+    const o = fx.origFields(U(req), { type: v[0], account_id: v[2], orig_currency: req.body?.orig_currency, orig_amount: req.body?.orig_amount });
+    db.run('UPDATE transactions SET type=?,amount=?,account_id=?,to_account_id=?,category_id=?,date=?,payee=?,note=?,tags=?,amount_main=?,to_amount=?,orig_currency=?,orig_amount=? WHERE id=? AND user_id=?', [...v, m.amount_main, m.to_amount, o.orig_currency, o.orig_amount, req.params.id, U(req)]);
     return db.get(`${TX_SELECT} WHERE t.id=?`, [req.params.id]);
   }));
   app.delete('/api/transactions/:id', wrap(req => { owns('transactions', req.params.id, U(req)); db.run('DELETE FROM transactions WHERE id=? AND user_id=?', [req.params.id, U(req)]); return { ok: true }; }));
@@ -250,7 +288,7 @@ function createApp({ jwtSecret }) {
   function budgetsFor(userId, ym) {
     const { start, end } = monthRange(ym);
     return db.all(`SELECT b.*, c.name AS category_name, c.color, c.icon,
-        COALESCE((SELECT SUM(amount) FROM transactions WHERE user_id=b.user_id AND category_id=b.category_id AND type='expense' AND date BETWEEN ? AND ?),0) AS spent
+        COALESCE((SELECT SUM(amount_main) FROM transactions WHERE user_id=b.user_id AND category_id=b.category_id AND type='expense' AND date BETWEEN ? AND ?),0) AS spent
       FROM budgets b JOIN categories c ON c.id=b.category_id WHERE b.user_id=? ORDER BY c.name`, [start, end, userId])
       .map(b => ({ ...b, spent: round2(b.spent), remaining: round2(b.amount - b.spent), pct: b.amount ? Math.round((b.spent / b.amount) * 100) : 0 }));
   }
@@ -265,7 +303,7 @@ function createApp({ jwtSecret }) {
   app.delete('/api/budgets/:id', wrap(req => { owns('budgets', req.params.id, U(req)); db.run('DELETE FROM budgets WHERE id=? AND user_id=?', [req.params.id, U(req)]); return { ok: true }; }));
 
   // ---- bills & payments ----
-  const BILL_SELECT = `SELECT b.*, c.name AS category_name, c.icon, c.color, a.name AS account_name,
+  const BILL_SELECT = `SELECT b.*, c.name AS category_name, c.icon, c.color, a.name AS account_name, COALESCE(a.currency, (SELECT currency FROM users WHERE id=b.user_id)) AS currency,
       (SELECT MAX(date) FROM transactions WHERE bill_id=b.id) AS last_paid,
       (SELECT COUNT(*) FROM transactions WHERE bill_id=b.id) AS payments_count,
       (SELECT COUNT(*) FROM notifications WHERE ref_type='bill' AND ref_id=b.id AND read=0) AS unread_alerts
@@ -324,10 +362,16 @@ function createApp({ jwtSecret }) {
     const where = ['t.user_id=?', 't.bill_id IS NOT NULL']; const p = [U(req)];
     if (req.query.from) { where.push('t.date>=?'); p.push(req.query.from); }
     if (req.query.to) { where.push('t.date<=?'); p.push(req.query.to); }
-    return db.all(`SELECT t.*, b.name AS bill_name, c.icon AS category_icon, c.color AS category_color, a.name AS account_name FROM transactions t
+    return db.all(`SELECT t.*, b.name AS bill_name, c.icon AS category_icon, c.color AS category_color, a.name AS account_name, COALESCE(a.currency, (SELECT currency FROM users WHERE id=t.user_id)) AS account_currency FROM transactions t
       JOIN bills b ON b.id=t.bill_id LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN accounts a ON a.id=t.account_id
       WHERE ${where.join(' AND ')} ORDER BY t.date DESC, t.id DESC LIMIT 500`, p);
   }));
+
+  // ---- currencies & conversion ----
+  app.get('/api/fx', wrap(req => ({ ...fx.ratesInfo(U(req)), main: req.user.currency })));
+  app.put('/api/fx', wrap(req => { fx.saveRates(U(req), req.body?.rates || {}, req.body?.source || 'manual'); if (req.body?.recalc) fx.recalc(U(req)); return { ...fx.ratesInfo(U(req)), main: req.user.currency }; }));
+  app.delete('/api/fx', wrap(req => { db.run('DELETE FROM fx_rates WHERE user_id=?', [U(req)]); return { ...fx.ratesInfo(U(req)), main: req.user.currency }; }));
+  app.post('/api/fx/recalc', wrap(req => { fx.recalc(U(req)); return { ok: true }; }));
 
   // ---- advanced & master financial plan ----
   app.get('/api/plan', wrap(req => ({ profile: plan.getProfile(U(req)), defaults: plan.DEFAULTS, data: plan.planData(U(req), notify.localNow(req.user.tz).date, balances) })));
@@ -382,8 +426,8 @@ function createApp({ jwtSecret }) {
     db.tx(() => {
       db.run('UPDATE goals SET saved=MAX(0, saved+?) WHERE id=?', [amount, goal.id]);
       if (req.body?.account_id && amount > 0) {
-        db.run('INSERT INTO transactions(user_id,type,amount,account_id,date,payee,note) VALUES(?,?,?,?,?,?,?)',
-          [U(req), 'expense', amount, owns('accounts', req.body.account_id, U(req)), today(), goal.name, 'Savings goal contribution']);
+        const acc = owns('accounts', req.body.account_id, U(req));
+        fx.insertTx(U(req), { type: 'expense', amount: round2(fx.convert(amount, fx.mainCurrency(U(req)), fx.accountCurrency(acc, U(req)), U(req))), account_id: acc, date: today(), payee: goal.name, note: 'Savings goal contribution' });
       }
     });
     return db.get('SELECT * FROM goals WHERE id=?', [goal.id]);
@@ -402,8 +446,8 @@ function createApp({ jwtSecret }) {
     db.tx(() => {
       db.run('UPDATE debts SET paid=paid+? WHERE id=?', [amount, debt.id]);
       if (req.body?.account_id) {
-        db.run('INSERT INTO transactions(user_id,type,amount,account_id,date,payee,note) VALUES(?,?,?,?,?,?,?)',
-          [U(req), debt.direction === 'owe' ? 'expense' : 'income', amount, owns('accounts', req.body.account_id, U(req)), today(), debt.name, debt.direction === 'owe' ? 'Debt repayment' : 'Loan repayment received']);
+        const acc = owns('accounts', req.body.account_id, U(req));
+        fx.insertTx(U(req), { type: debt.direction === 'owe' ? 'expense' : 'income', amount: round2(fx.convert(amount, fx.mainCurrency(U(req)), fx.accountCurrency(acc, U(req)), U(req))), account_id: acc, date: today(), payee: debt.name, note: debt.direction === 'owe' ? 'Debt repayment' : 'Loan repayment received' });
       }
     });
     return db.get('SELECT * FROM debts WHERE id=?', [debt.id]);
@@ -413,18 +457,18 @@ function createApp({ jwtSecret }) {
   app.get('/api/dashboard', wrap(req => {
     const uid = U(req); const ym = req.query.month || today().slice(0, 7); const { start, end } = monthRange(ym);
     const accounts = balances(uid).filter(a => !a.archived);
-    const assets = accounts.filter(a => a.balance > 0).reduce((s, a) => s + a.balance, 0);
-    const liabilitiesAcc = accounts.filter(a => a.balance < 0).reduce((s, a) => s - a.balance, 0);
+    const assets = accounts.filter(a => a.balance_main > 0).reduce((s, a) => s + a.balance_main, 0);
+    const liabilitiesAcc = accounts.filter(a => a.balance_main < 0).reduce((s, a) => s - a.balance_main, 0);
     const debts = db.all('SELECT * FROM debts WHERE user_id=?', [uid]);
     const owe = debts.filter(d => d.direction === 'owe').reduce((s, d) => s + Math.max(0, d.principal - d.paid), 0);
     const owed = debts.filter(d => d.direction === 'owed').reduce((s, d) => s + Math.max(0, d.principal - d.paid), 0);
-    const m = db.get(`SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount END),0) inc, COALESCE(SUM(CASE WHEN type='expense' THEN amount END),0) exp
+    const m = db.get(`SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount_main END),0) inc, COALESCE(SUM(CASE WHEN type='expense' THEN amount_main END),0) exp
       FROM transactions WHERE user_id=? AND date BETWEEN ? AND ?`, [uid, start, end]);
     // 6-month cash flow
     const months = []; const [y, mo] = ym.split('-').map(Number);
     for (let i = 5; i >= 0; i--) { const d = new Date(Date.UTC(y, mo - 1 - i, 1)); months.push(d.toISOString().slice(0, 7)); }
-    const flow = months.map(k => { const r = monthRange(k); const v = db.get(`SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount END),0) inc, COALESCE(SUM(CASE WHEN type='expense' THEN amount END),0) exp FROM transactions WHERE user_id=? AND date BETWEEN ? AND ?`, [uid, r.start, r.end]); return { month: k, income: round2(v.inc), expense: round2(v.exp) }; });
-    const byCategory = db.all(`SELECT COALESCE(c.name,'Uncategorised') name, COALESCE(c.color,'#94a3b8') color, COALESCE(c.icon,'•') icon, SUM(t.amount) total
+    const flow = months.map(k => { const r = monthRange(k); const v = db.get(`SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount_main END),0) inc, COALESCE(SUM(CASE WHEN type='expense' THEN amount_main END),0) exp FROM transactions WHERE user_id=? AND date BETWEEN ? AND ?`, [uid, r.start, r.end]); return { month: k, income: round2(v.inc), expense: round2(v.exp) }; });
+    const byCategory = db.all(`SELECT t.category_id AS id, COALESCE(c.name,'Uncategorised') name, COALESCE(c.color,'#94a3b8') color, COALESCE(c.icon,'•') icon, SUM(t.amount_main) total
       FROM transactions t LEFT JOIN categories c ON c.id=t.category_id WHERE t.user_id=? AND t.type='expense' AND t.date BETWEEN ? AND ? GROUP BY t.category_id ORDER BY total DESC`, [uid, start, end]).map(r => ({ ...r, total: round2(r.total) }));
     const in30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
     const upcoming = db.all(`${BILL_SELECT} WHERE b.user_id=? AND b.active=1 AND b.next_due<=? ORDER BY b.next_due LIMIT 8`, [uid, in30]);
@@ -445,11 +489,11 @@ function createApp({ jwtSecret }) {
   app.get('/api/reports', wrap(req => {
     const uid = U(req); const to = req.query.to || today();
     const from = req.query.from || new Date(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)) - 12, 1)).toISOString().slice(0, 10);
-    const monthly = db.all(`SELECT substr(date,1,7) month, COALESCE(SUM(CASE WHEN type='income' THEN amount END),0) income, COALESCE(SUM(CASE WHEN type='expense' THEN amount END),0) expense
+    const monthly = db.all(`SELECT substr(date,1,7) month, COALESCE(SUM(CASE WHEN type='income' THEN amount_main END),0) income, COALESCE(SUM(CASE WHEN type='expense' THEN amount_main END),0) expense
       FROM transactions WHERE user_id=? AND date BETWEEN ? AND ? GROUP BY month ORDER BY month`, [uid, from, to]).map(r => ({ month: r.month, income: round2(r.income), expense: round2(r.expense), net: round2(r.income - r.expense) }));
-    const cat = kind => db.all(`SELECT COALESCE(c.name,'Uncategorised') name, COALESCE(c.color,'#94a3b8') color, COALESCE(c.icon,'•') icon, SUM(t.amount) total, COUNT(*) count
+    const cat = kind => db.all(`SELECT t.category_id AS id, COALESCE(c.name,'Uncategorised') name, COALESCE(c.color,'#94a3b8') color, COALESCE(c.icon,'•') icon, SUM(t.amount_main) total, COUNT(*) count
       FROM transactions t LEFT JOIN categories c ON c.id=t.category_id WHERE t.user_id=? AND t.type=? AND t.date BETWEEN ? AND ? GROUP BY t.category_id ORDER BY total DESC`, [uid, kind, from, to]).map(r => ({ ...r, total: round2(r.total) }));
-    const payees = db.all(`SELECT payee, SUM(amount) total, COUNT(*) count FROM transactions WHERE user_id=? AND type='expense' AND payee IS NOT NULL AND date BETWEEN ? AND ? GROUP BY payee ORDER BY total DESC LIMIT 10`, [uid, from, to]).map(r => ({ ...r, total: round2(r.total) }));
+    const payees = db.all(`SELECT payee, SUM(amount_main) total, COUNT(*) count FROM transactions WHERE user_id=? AND type='expense' AND payee IS NOT NULL AND date BETWEEN ? AND ? GROUP BY payee ORDER BY total DESC LIMIT 10`, [uid, from, to]).map(r => ({ ...r, total: round2(r.total) }));
     const income = monthly.reduce((s, r) => s + r.income, 0), expense = monthly.reduce((s, r) => s + r.expense, 0);
     return { from, to, monthly, expenseByCategory: cat('expense'), incomeByCategory: cat('income'), topPayees: payees, totals: { income: round2(income), expense: round2(expense), net: round2(income - expense), avgMonthlyExpense: round2(expense / Math.max(1, monthly.length)) } };
   }));
@@ -458,8 +502,8 @@ function createApp({ jwtSecret }) {
   const csvEsc = v => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   app.get('/api/export/transactions.csv', (req, res) => {
     const rows = db.all(`${TX_SELECT} WHERE t.user_id=? ORDER BY t.date`, [U(req)]);
-    const head = ['date', 'type', 'amount', 'account', 'to_account', 'category', 'payee', 'note', 'tags'];
-    const body = rows.map(r => [r.date, r.type, r.amount, r.account_name, r.to_account_name, r.category_name, r.payee, r.note, r.tags].map(csvEsc).join(','));
+    const head = ['date', 'type', 'amount', 'currency', 'account', 'to_account', 'to_amount', 'category', 'payee', 'note', 'tags', 'amount_' + req.user.currency.toLowerCase(), 'paid_currency', 'paid_amount'];
+    const body = rows.map(r => [r.date, r.type, r.amount, r.account_currency, r.account_name, r.to_account_name, r.to_amount, r.category_name, r.payee, r.note, r.tags, r.amount_main, r.orig_currency, r.orig_amount].map(csvEsc).join(','));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="moneydesk-transactions-${today()}.csv"`);
     res.send('﻿' + [head.join(','), ...body].join('\n'));
@@ -509,8 +553,7 @@ function createApp({ jwtSecret }) {
           const account_id = findOrCreate('accounts', g('account')) || defaultAccount;
           const to_account_id = type === 'transfer' ? findOrCreate('accounts', g('to_account')) : null;
           const category_id = type === 'transfer' ? null : findOrCreate('categories', g('category'), type);
-          db.run('INSERT INTO transactions(user_id,type,amount,account_id,to_account_id,category_id,date,payee,note,tags) VALUES(?,?,?,?,?,?,?,?,?,?)',
-            [uid, type, round2(amount), account_id, to_account_id, category_id, d, g('payee') || null, g('note') || null, g('tags') || null]);
+          fx.insertTx(uid, { type, amount: round2(amount), account_id, to_account_id, category_id, date: d, payee: g('payee') || null, note: g('note') || null, tags: g('tags') || null });
           imported++;
         } catch (e) { errors.push(`Row ${i + 2}: ${e.message}`); }
       });
@@ -524,6 +567,7 @@ function createApp({ jwtSecret }) {
     const data = { app: 'MoneyDesk 360', version: 1, exported_at: new Date().toISOString(), user: publicUser(req.user) };
     TABLES.forEach(t => { data[t] = db.all(`SELECT * FROM ${t} WHERE user_id=?`, [U(req)]); });
     data.plan_profile = plan.getProfile(U(req));
+    data.fx_rates = Object.fromEntries(db.all('SELECT code, per_usd FROM fx_rates WHERE user_id=?', [U(req)]).map(r => [r.code, r.per_usd]));
     res.setHeader('Content-Disposition', `attachment; filename="moneydesk-backup-${today()}.json"`);
     res.json(data);
   });
@@ -535,15 +579,16 @@ function createApp({ jwtSecret }) {
       db.run('DELETE FROM notifications WHERE user_id=?', [uid]);
       const map = { accounts: {}, categories: {} };
       const ins = (t, row, fields) => db.run(`INSERT INTO ${t}(user_id,${fields.join(',')}) VALUES(?,${fields.map(() => '?').join(',')})`, [uid, ...fields.map(f => row[f])]).id;
-      (data.accounts || []).forEach(r => { map.accounts[r.id] = ins('accounts', r, ['name', 'type', 'opening_balance', 'credit_limit', 'color', 'archived']); });
+      (data.accounts || []).forEach(r => { map.accounts[r.id] = ins('accounts', r, ['name', 'type', 'opening_balance', 'credit_limit', 'color', 'archived', 'currency']); });
       (data.categories || []).forEach(r => { map.categories[r.id] = ins('categories', r, ['name', 'kind', 'color', 'icon']); });
       const A = id => map.accounts[id] ?? null, C = id => map.categories[id] ?? null;
-      (data.transactions || []).forEach(r => ins('transactions', { ...r, account_id: A(r.account_id), to_account_id: A(r.to_account_id), category_id: C(r.category_id) }, ['type', 'amount', 'account_id', 'to_account_id', 'category_id', 'date', 'payee', 'note', 'tags']));
+      (data.transactions || []).forEach(r => ins('transactions', { ...r, account_id: A(r.account_id), to_account_id: A(r.to_account_id), category_id: C(r.category_id) }, ['type', 'amount', 'account_id', 'to_account_id', 'category_id', 'date', 'payee', 'note', 'tags', 'amount_main', 'to_amount', 'orig_currency', 'orig_amount']));
       (data.budgets || []).forEach(r => C(r.category_id) && ins('budgets', { ...r, category_id: C(r.category_id) }, ['category_id', 'amount']));
       (data.bills || []).forEach(r => ins('bills', { ...r, account_id: A(r.account_id), category_id: C(r.category_id) }, ['name', 'amount', 'account_id', 'category_id', 'frequency', 'next_due', 'active', 'remind_days', 'autopay', 'notes', 'payee']));
       (data.goals || []).forEach(r => ins('goals', r, ['name', 'target', 'saved', 'deadline', 'color']));
       (data.debts || []).forEach(r => ins('debts', r, ['name', 'direction', 'principal', 'paid', 'interest_rate', 'due_date', 'note', 'min_payment']));
       if (data.plan_profile) plan.saveProfile(uid, data.plan_profile);
+      if (data.fx_rates) fx.saveRates(uid, data.fx_rates, 'backup');
     });
     return { ok: true };
   }));
@@ -582,7 +627,7 @@ function createApp({ jwtSecret }) {
     if (mode === 'all') {
       if (req.body?.confirm !== 'RESET') throw new HttpError(400, 'Type RESET to confirm');
       db.tx(() => {
-        ['transactions', 'budgets', 'bills', 'goals', 'debts', 'notifications', 'push_subscriptions', 'plan_profiles', 'notification_settings'].forEach(t => db.run(`DELETE FROM ${t} WHERE user_id=?`, [uid]));
+        ['transactions', 'budgets', 'bills', 'goals', 'debts', 'notifications', 'push_subscriptions', 'plan_profiles', 'notification_settings', 'fx_rates'].forEach(t => db.run(`DELETE FROM ${t} WHERE user_id=?`, [uid]));
         db.run('DELETE FROM accounts WHERE user_id=?', [uid]);
         db.run('DELETE FROM categories WHERE user_id=?', [uid]);
         DEFAULT_CATEGORIES.forEach(c => db.run('INSERT INTO categories(user_id,name,kind,color,icon) VALUES(?,?,?,?,?)', [uid, ...c]));
@@ -596,7 +641,7 @@ function createApp({ jwtSecret }) {
     if (!bcrypt.compareSync(req.body?.password || '', req.user.password_hash)) throw new HttpError(400, 'Password is incorrect');
     const uid = U(req);
     db.tx(() => {
-      ['transactions', 'budgets', 'bills', 'goals', 'debts', 'notifications', 'push_subscriptions', 'plan_profiles', 'notification_settings', 'accounts', 'categories'].forEach(t => db.run(`DELETE FROM ${t} WHERE user_id=?`, [uid]));
+      ['transactions', 'budgets', 'bills', 'goals', 'debts', 'notifications', 'push_subscriptions', 'plan_profiles', 'notification_settings', 'fx_rates', 'accounts', 'categories'].forEach(t => db.run(`DELETE FROM ${t} WHERE user_id=?`, [uid]));
       db.run('DELETE FROM users WHERE id=?', [uid]);
     });
     return { ok: true };
@@ -616,7 +661,7 @@ function createApp({ jwtSecret }) {
       for (let m = 5; m >= 0; m--) {
         const base = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - m, 1));
         const ds = day => { const d = new Date(base); d.setUTCDate(Math.min(day, 28)); const s = d.toISOString().slice(0, 10); return s > today() ? null : s; };
-        const add = (type, amt, acc, c, day, payee, to) => { const d = ds(day); if (d) db.run('INSERT INTO transactions(user_id,type,amount,account_id,to_account_id,category_id,date,payee) VALUES(?,?,?,?,?,?,?,?)', [uid, type, amt, acc, to || null, c ? cat(c) : null, d, payee]); };
+        const add = (type, amt, acc, c, day, payee, to) => { const d = ds(day); if (d) fx.insertTx(uid, { type, amount: amt, account_id: acc, to_account_id: to || null, category_id: c ? cat(c) : null, date: d, payee }); };
         const r = k => Math.round((0.8 + Math.random() * 0.4) * k);
         add('income', 14500, bank, 'Salary', 1, 'Employer');
         add('expense', 4200, bank, 'Rent & Housing', 2, 'Landlord');

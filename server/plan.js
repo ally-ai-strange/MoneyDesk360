@@ -49,23 +49,24 @@ function planData(userId, today, balancesFn) {
   const ranges = months.map(ym => [ym + '-01', ym === today.slice(0, 7) ? today : monthEnd(ym)]);
   const inRange = ranges.map(() => '(t.date BETWEEN ? AND ?)').join(' OR ');
   const rp = ranges.flat();
-  const tot = db.get(`SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount END),0) inc, COALESCE(SUM(CASE WHEN type='expense' THEN amount END),0) exp FROM transactions t WHERE user_id=? AND (${inRange})`, [userId, ...rp]);
+  const tot = db.get(`SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount_main END),0) inc, COALESCE(SUM(CASE WHEN type='expense' THEN amount_main END),0) exp FROM transactions t WHERE user_id=? AND (${inRange})`, [userId, ...rp]);
   const n = months.length;
-  const categories = db.all(`SELECT c.id, c.name, c.icon, c.color, c.kind, COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.user_id=c.user_id AND t.category_id=c.id AND t.type='expense' AND (${inRange})),0)/? AS monthly
+  const categories = db.all(`SELECT c.id, c.name, c.icon, c.color, c.kind, COALESCE((SELECT SUM(t.amount_main) FROM transactions t WHERE t.user_id=c.user_id AND t.category_id=c.id AND t.type='expense' AND (${inRange})),0)/? AS monthly
     FROM categories c WHERE c.user_id=? AND c.kind='expense' ORDER BY monthly DESC`, [...rp, n, userId]).map(c => ({ ...c, monthly: r2(c.monthly) }));
-  const uncategorised = r2(db.get(`SELECT COALESCE(SUM(amount),0) s FROM transactions t WHERE user_id=? AND type='expense' AND category_id IS NULL AND (${inRange})`, [userId, ...rp]).s / n);
+  const uncategorised = r2(db.get(`SELECT COALESCE(SUM(amount_main),0) s FROM transactions t WHERE user_id=? AND type='expense' AND category_id IS NULL AND (${inRange})`, [userId, ...rp]).s / n);
 
   // net worth trend (accounts only) – transfers between own accounts cancel out
-  const opening = db.get('SELECT COALESCE(SUM(opening_balance),0) s FROM accounts WHERE user_id=?', [userId]).s;
+  const fx = require('./fx'); const mainCur = fx.mainCurrency(userId), rmap = fx.rates(userId);
+  const opening = db.all('SELECT opening_balance, currency FROM accounts WHERE user_id=?', [userId]).reduce((t, a) => t + fx.convert(a.opening_balance, a.currency || mainCur, mainCur, userId, rmap), 0);
   const nwHistory = [];
   for (let i = 11; i >= 0; i--) {
     const ym = monthKey(y, m - 1 - i); const end = i === 0 ? today : monthEnd(ym);
-    const r = db.get(`SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount WHEN type='expense' THEN -amount END),0) s FROM transactions WHERE user_id=? AND date<=?`, [userId, end]);
+    const r = db.get(`SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount_main WHEN type='expense' THEN -amount_main END),0) s FROM transactions WHERE user_id=? AND date<=?`, [userId, end]);
     nwHistory.push({ month: ym, value: r2(opening + r.s) });
   }
 
   const lm = monthKey(y, m - 2);
-  const budgets = db.all(`SELECT b.amount, COALESCE((SELECT SUM(amount) FROM transactions WHERE user_id=b.user_id AND category_id=b.category_id AND type='expense' AND date BETWEEN ? AND ?),0) spent FROM budgets b WHERE b.user_id=?`, [lm + '-01', monthEnd(lm), userId]);
+  const budgets = db.all(`SELECT b.amount, COALESCE((SELECT SUM(amount_main) FROM transactions WHERE user_id=b.user_id AND category_id=b.category_id AND type='expense' AND date BETWEEN ? AND ?),0) spent FROM budgets b WHERE b.user_id=?`, [lm + '-01', monthEnd(lm), userId]);
   const bills = db.all('SELECT name, amount, frequency FROM bills WHERE user_id=? AND active=1', [userId]);
   const perMonth = { weekly: 52 / 12, biweekly: 26 / 12, monthly: 1, quarterly: 1 / 3, yearly: 1 / 12 };
 
