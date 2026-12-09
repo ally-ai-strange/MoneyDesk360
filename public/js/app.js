@@ -506,6 +506,36 @@ async function renderHousehold(box, month) {
   $('#hh-manage', box).onclick = profileMenu;
   $$('[data-hh]', box).forEach(b => b.onclick = () => { if (+b.dataset.hh !== S.user.id) switchProfile(+b.dataset.hh); });
 }
+// second-currency summary card: the same totals shown in another currency (e.g. SAR next to PHP)
+function dashAltCurrency(accounts) {
+  const main = S.user.currency, rates = (S.fx && S.fx.rates) || {};
+  let saved = null; try { saved = localStorage.getItem('md-alt-cur-' + S.user.id); } catch {}
+  if (saved === 'none') return null;
+  if (saved && saved !== main && rates[saved]) return saved;
+  // default: the currency most of your other-currency money is held in, else SAR (or USD if SAR is main)
+  const held = {}; (accounts || []).forEach(a => { if (a.currency && a.currency !== main) held[a.currency] = (held[a.currency] || 0) + Math.abs(a.balance_main || 0); });
+  const top = Object.entries(held).sort((a, b) => b[1] - a[1])[0];
+  if (top && rates[top[0]]) return top[0];
+  return main === 'SAR' ? 'USD' : 'SAR';
+}
+function altCurrencyCard(d, cur, month) {
+  const main = S.user.currency, c = n => fxConvert(n, main, cur);
+  const names = (S.fx && S.fx.names) || {}, codes = Object.keys((S.fx && S.fx.rates) || {}).filter(k => k !== main).sort();
+  const rate = fxConvert(1, cur, main), saved = d.income - d.expense;
+  const rateTxt = rate >= 1 ? `1 ${cur} = ${money(rate, { cur: main })}` : `1 ${main} = ${money(c(1), { cur })}`;
+  const cell = (label, v, hint, cls = '') => `<div class="alt-cell"><div class="label">${label}</div><div class="value num ${cls}">${money(v, { cur })}</div>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+  return `<div class="card alt-cur-card" style="margin-top:16px">
+    <div class="card-head"><h3 class="row" style="gap:8px">${svgIcon('globe', 18)} In ${esc(names[cur] || cur)}</h3>
+      <select class="input alt-select" id="alt-cur" aria-label="Second currency">${codes.map(k => `<option value="${k}" ${k === cur ? 'selected' : ''}>${k}</option>`).join('')}<option value="none">Hide card</option></select></div>
+    <div class="alt-grid">
+      ${cell('Net worth', c(d.netWorth), `${money(c(d.assets), { cur, whole: true })} assets · ${money(c(d.liabilities), { cur, whole: true })} owed`)}
+      ${cell('Income', c(d.income), fmtMonth(month), 'pos')}
+      ${cell('Expenses', c(d.expense), `${money(c(d.dailyAvg), { cur })} / day`, 'neg')}
+      ${cell('Saved this month', c(saved), `Savings rate ${d.savingsRate}%`, saved >= 0 ? '' : 'neg')}
+    </div>
+    <div class="faint" style="font-size:12px;margin-top:10px">${rateTxt} · <a class="lnk" href="#/currency">exchange rates</a></div>
+  </div>`;
+}
 views.dashboard = async el => {
   const month = S.dashMonth || thisMonth();
   const d = await api('GET', `/dashboard?month=${month}`);
@@ -514,6 +544,8 @@ views.dashboard = async el => {
     $('#demo', el).onclick = guard(async () => { await api('POST', '/demo'); toast('Sample data loaded'); route(); });
     return;
   }
+  if (!S.fx) S.fx = await api('GET', '/fx').catch(() => null);
+  const altCur = dashAltCurrency(d.accounts);
   const catTotal = d.byCategory.reduce((s, c) => s + c.total, 0);
   const diff = d.lastMonthExpense ? Math.round(((d.expense - d.lastMonthExpense) / d.lastMonthExpense) * 100) : null;
   const overdueBills = d.upcoming.filter(b => daysUntil(b.next_due) < 0), todayBills = d.upcoming.filter(b => daysUntil(b.next_due) === 0);
@@ -529,6 +561,7 @@ views.dashboard = async el => {
     <div class="card stat"><div class="label">Expenses</div><div class="value num neg">${money(d.expense)}</div><div class="hint">${diff === null ? `${money(d.dailyAvg)} / day` : `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff)}% vs last month`}</div></div>
     <div class="card stat"><div class="label">Saved this month</div><div class="value num ${d.income - d.expense >= 0 ? '' : 'neg'}">${money(d.income - d.expense)}</div><div class="hint">Savings rate ${d.savingsRate}%</div></div>
   </div>
+  ${altCur ? altCurrencyCard(d, altCur, month) : ''}
   <div class="grid g-main" style="margin-top:16px">
     <div class="stack">
       <div class="card"><div class="card-head"><h3>Cash flow · last 6 months</h3><a href="#/reports" class="btn sm ghost">Reports</a></div><div class="chart-box"><canvas id="c-flow"></canvas></div></div>
@@ -548,6 +581,7 @@ views.dashboard = async el => {
       <div class="card"><div class="card-head"><h3>Savings goals</h3><a href="#/goals" class="btn sm ghost">All goals</a></div>${d.goals.map(g => { const p = Math.round(g.saved / g.target * 100); return `<div style="margin-bottom:14px"><div class="row between" style="font-size:14px;margin-bottom:6px"><a class="lnk" href="#/goals" title="Open Savings Goals"><strong>${esc(g.name)}</strong></a><span class="muted num">${p}%</span></div>${progressBar(p, g.color)}<div class="faint num" style="font-size:12.5px;margin-top:4px">${money(g.saved, { whole: true })} of ${money(g.target, { whole: true })}</div></div>`; }).join('') || emptyState('🐖', 'No goals yet', '<a class="btn sm" href="#/goals">Create a goal</a>')}</div>
     </div>
   </div>`;
+  const altSel = $('#alt-cur', el); if (altSel) altSel.onchange = () => { try { localStorage.setItem('md-alt-cur-' + S.user.id, altSel.value); } catch {} route(); };
   const rmS = $('#rm-sample-d', el); if (rmS) rmS.onclick = () => removeSampleData();
   if ($('#household', el)) renderHousehold($('#household', el), month);
   cashflowChart($('#c-flow', el), d.flow, (i, ds) => openTx({ ...monthBounds(d.flow[i].month), type: ds === 0 ? 'income' : 'expense' }));
@@ -1215,6 +1249,7 @@ views.currency = async el => {
       <div class="list rates">${CURRENCIES.filter(c => c !== main).map(c => `<div class="item" style="gap:10px"><div class="cur-badge">${c}</div><div class="grow"><div class="title" style="font-size:14px">${esc(CURRENCY_NAMES[c] || c)}</div><div class="meta">1 ${c} = <span class="num">${fxConvert(1, c, main).toFixed(4)}</span> ${main}</div></div>
         <input class="input num rate-in" data-rate="${c}" type="number" step="any" min="0" value="${+fxConvert(1, c, main).toPrecision(6)}" title="${main} per 1 ${c}" style="width:120px;min-height:36px;padding:6px 8px"></div>`).join('')}</div>
       <div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn primary" id="fx-save">Save rates</button><button class="btn" id="fx-reset">Reset to defaults</button><button class="btn" id="fx-recalc" title="Re-value all past transactions at today's rates">Re-value history</button></div>
+      <div class="field" style="margin-top:16px"><label>Dashboard second-currency card</label><select class="input" id="alt-cur-set"><option value="auto">Automatic</option>${CURRENCIES.filter(c => c !== main).map(c => `<option value="${c}">${c} · ${esc(CURRENCY_NAMES[c] || c)}</option>`).join('')}<option value="none">Don't show</option></select></div>
       <div class="faint" style="font-size:12px;margin-top:8px">New transactions use the rate of the day they are recorded. "Re-value history" converts all past transactions again with the current rates.</div>
     </div>
   </div>`;
@@ -1226,6 +1261,8 @@ views.currency = async el => {
     $('#qt', el).innerHTML = `<thead><tr><th>${st.from}</th><th class="r">${st.to}</th></tr></thead><tbody>${[1, 10, 50, 100, 500, 1000, 5000, 10000].map(v => `<tr><td class="num">${money(v, { cur: st.from, whole: true })}</td><td class="r num">${money(fxConvert(v, st.from, st.to), { cur: st.to })}</td></tr>`).join('')}</tbody>`;
   };
   ['#c-amt', '#c-from', '#c-to'].forEach(sel => $(sel, el).addEventListener('input', draw));
+  const altSet = $('#alt-cur-set', el); if (altSet) { let v = null; try { v = localStorage.getItem('md-alt-cur-' + S.user.id); } catch {} altSet.value = v || 'auto'; if (altSet.selectedIndex < 0) altSet.value = 'auto';
+    altSet.onchange = () => { try { altSet.value === 'auto' ? localStorage.removeItem('md-alt-cur-' + S.user.id) : localStorage.setItem('md-alt-cur-' + S.user.id, altSet.value); } catch {} toast(altSet.value === 'none' ? 'Second-currency card hidden' : 'Dashboard updated'); }; }
   $('#c-swap', el).onclick = () => { const a = $('#c-from', el).value; $('#c-from', el).value = $('#c-to', el).value; $('#c-to', el).value = a; draw(); };
   $$('[data-qc]', el).forEach(b => b.onclick = () => { $('#c-to', el).value = b.dataset.qc; draw(); });
   $('#fx-online', el).onclick = guard(async () => { const b = $('#fx-online', el); b.disabled = true; b.textContent = 'Updating…'; try { await updateRatesOnline(); toast('Exchange rates updated'); route(); } finally { b.disabled = false; } });
