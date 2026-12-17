@@ -413,3 +413,5 @@ html.ios .input, html.ios select.input, html.ios textarea.input { font-size: 16p
 }
 .ms-month .lnk { align-self: flex-start; }
 @media (max-width: 420px) { .ms-row { gap: 4px; } .ms-fig strong { font-size: 12.5px; } }
+.ms-scope { margin-bottom: 10px; padding: 2px; } .ms-scope button { padding: 6px 14px; font-size: 13px; }
+.ms-who { font-size: 12px; margin: -4px 2px 10px; }

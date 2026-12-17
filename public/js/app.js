@@ -501,8 +501,26 @@ function curCard(c, isMainCard) {
     </div></div>`;
 }
 // ---- Monthly summary: total income / expenses / transfers per month ----
-function renderMonthlySummary(box, m) {
-  if (!box || !m) return;
+async function renderMonthlySummary(box, mine, month) {
+  if (!box || !mine) return;
+  const multi = getProfiles().length > 1;
+  let scope = multi ? (S.msumScope || 'household') : 'me';
+  let m = mine, who = {};
+  if (scope === 'household') {
+    box.innerHTML = '<div class="muted">Loading monthly summary…</div>';
+    if (!S.fx) S.fx = await api('GET', '/fx').catch(() => null);
+    const ok = (await householdData(month)).filter(r => !r.err && r.d.monthly);
+    const add = (a, b, f = 1) => a.map((r, i) => { const o = b[i]; return o ? { ...r, income: r.income + o.income * f, expense: r.expense + o.expense * f, transfer: r.transfer + o.transfer * f, net: r.net + o.net * f, count: r.count + o.count } : r; });
+    const zero = mine.months.map(k => ({ month: k, income: 0, expense: 0, transfer: 0, net: 0, count: 0 }));
+    const byCur = {}; let combined = zero;
+    ok.forEach(r => {
+      const byMonth = rows => mine.months.map(k => rows.find(x => x.month === k));
+      r.d.monthly.byCurrency.forEach(c => { byCur[c.currency] = add(byCur[c.currency] || zero, byMonth(c.rows)); (who[c.currency] = who[c.currency] || new Set()).add(r.p.token === S.token ? 'me' : r.p.name.split(' ')[0]); });
+      combined = add(combined, byMonth(r.d.monthly.combined), fxConvert(1, r.d.currency || r.p.currency, S.user.currency) || 1);
+    });
+    m = { months: mine.months, combined, byCurrency: Object.keys(byCur).sort((a, b) => (a === S.user.currency ? -1 : b === S.user.currency ? 1 : a.localeCompare(b))).map(c => ({ currency: c, rows: byCur[c] })) };
+  }
+  const onlyMine = c => scope === 'me' || (who[c] && who[c].size === 1 && who[c].has('me'));
   const split = curMode() === 'split' && m.byCurrency.length > 1;
   const curs = split ? m.byCurrency.map(c => c.currency) : [];
   let cur = S.msumCur && curs.includes(S.msumCur) ? S.msumCur : curs[0];
@@ -516,12 +534,16 @@ function renderMonthlySummary(box, m) {
     const tot = k => used.reduce((s, r) => s + r[k], 0);
     const avg = k => used.length ? tot(k) / used.length : 0;
     const mb = k => monthBounds(k);
-    const cell = (label, val, cls, f) => `<div class="ms-fig"><span>${label}</span>${f ? txLink(`<strong class="num ${cls}">${val}</strong>`, f) : `<strong class="num ${cls}">${val}</strong>`}</div>`;
+    const linkable = onlyMine(c);
+    const cell = (label, val, cls, f) => `<div class="ms-fig"><span>${label}</span>${f && linkable ? txLink(`<strong class="num ${cls}">${val}</strong>`, f) : `<strong class="num ${cls}">${val}</strong>`}</div>`;
+    const whoTxt = scope === 'household' && who[c] ? [...who[c]].map(x => x === 'me' ? 'You' : x).join(', ') : '';
     box.innerHTML = `<div class="card-head"><h3>Monthly summary</h3>${split ? '' : `<span class="faint" style="font-size:12.5px">${esc(c)}${m.byCurrency.length > 1 ? ' · combined' : ''}</span>`}</div>
+      ${multi ? `<div class="seg ms-scope"><button type="button" data-msscope="household" class="${scope === 'household' ? 'on' : ''}">Household</button><button type="button" data-msscope="me" class="${scope === 'me' ? 'on' : ''}">Only me</button></div>` : ''}
       ${split ? `<div class="seg ms-tabs">${curs.map(x => `<button type="button" data-mscur="${esc(x)}" class="${x === cur ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>` : ''}
+      ${whoTxt ? `<div class="faint ms-who">${esc(c)} money of: ${esc(whoTxt)}${linkable ? '' : ' · open each person\'s profile to see their transactions'}</div>` : ''}
       <div class="ms-head"><span>Month</span><span>Income</span><span>Expenses</span><span>Transfers</span><span>Net</span></div>
       <div class="ms-list">${list.map(r => `<div class="ms-row ${r.count ? '' : 'empty'}">
-        <div class="ms-month">${txLink(`<b>${new Date(r.month + '-01T00:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</b>`, mb(r.month))}<em>${r.count} transaction${r.count === 1 ? '' : 's'}</em></div>
+        <div class="ms-month">${(t => linkable ? txLink(t, mb(r.month)) : t)(`<b>${new Date(r.month + '-01T00:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</b>`)}<em>${r.count} transaction${r.count === 1 ? '' : 's'}</em></div>
         ${cell('Income', fm(r.income), 'pos', r.income ? { ...mb(r.month), type: 'income' } : null)}
         ${cell('Expenses', fm(r.expense), 'neg', r.expense ? { ...mb(r.month), type: 'expense' } : null)}
         ${cell('Transfers', fm(r.transfer), 'xfer', r.transfer ? { ...mb(r.month), type: 'transfer' } : null)}
@@ -534,16 +556,21 @@ function renderMonthlySummary(box, m) {
       <button type="button" class="btn sm ghost ms-more">${showAll ? 'Show last 6 months' : 'Show last 12 months'}</button>`;
     box.querySelectorAll('[data-mscur]').forEach(b => b.onclick = () => { cur = S.msumCur = b.dataset.mscur; draw(); });
     box.querySelector('.ms-more').onclick = () => { showAll = S.msumAll = !showAll; draw(); };
+    box.querySelectorAll('[data-msscope]').forEach(b => b.onclick = () => { S.msumScope = b.dataset.msscope; renderMonthlySummary(box, mine, month); });
   };
   draw();
 }
+function householdData(month) {
+  const key = month + '|' + getProfiles().map(p => p.token).join(',');
+  if (!S.hh || S.hh.key !== key || Date.now() - S.hh.at > 4000) S.hh = { key, at: Date.now(), p: Promise.all(getProfiles().map(async p => {
+    try { const d = p.token === S.token && S.lastDash && S.lastDash.month === month ? S.lastDash : await api('GET', `/dashboard?month=${month}`, undefined, { token: p.token }); return { p, d }; }
+    catch { return { p, err: true }; }
+  })) };
+  return S.hh.p;
+}
 async function renderHousehold(box, month) {
   if (!S.fx) S.fx = await api('GET', '/fx').catch(() => null);
-  const profiles = getProfiles();
-  const rows = await Promise.all(profiles.map(async p => {
-    try { const d = await api('GET', `/dashboard?month=${month}`, undefined, { token: p.token }); return { p, d }; }
-    catch { return { p, err: true }; }
-  }));
+  const rows = await householdData(month);
   const conv = (n, cur) => fxConvert(n, cur, S.user.currency);
   const ok = rows.filter(r => !r.err);
   const tot = k => ok.reduce((t, r) => t + conv(r.d[k], r.p.currency), 0);
@@ -652,7 +679,8 @@ views.dashboard = async el => {
   const altSel = $('#alt-cur', el); if (altSel) altSel.onchange = () => { try { localStorage.setItem('md-alt-cur-' + S.user.id, altSel.value); } catch {} route(); };
   const rmS = $('#rm-sample-d', el); if (rmS) rmS.onclick = () => removeSampleData();
   if ($('#household', el)) renderHousehold($('#household', el), month);
-  renderMonthlySummary($('#msum', el), d.monthly);
+  S.lastDash = d;
+  renderMonthlySummary($('#msum', el), d.monthly, month);
   cashflowChart($('#c-flow', el), d.flow, (i, ds) => openTx({ ...monthBounds(d.flow[i].month), type: ds === 0 ? 'income' : 'expense' }));
   if (d.byCategory.length) donutChart($('#c-cat', el), d.byCategory, i => openTx({ ...monthBounds(month), type: 'expense', category_id: d.byCategory[i].id ?? 'none' }));
   bindTxRows($('#recent', el), d.recent);
