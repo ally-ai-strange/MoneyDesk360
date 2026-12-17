@@ -501,25 +501,61 @@ function curCard(c, isMainCard) {
     </div></div>`;
 }
 // ---- Monthly summary: total income / expenses / transfers per month ----
-async function renderMonthlySummary(box, mine, month) {
+// every income / expense / transfer of one month, day 1 to the last day, in one currency
+async function openMonthList(ym, type, cur, people) {
+  const { from, to } = monthBounds(ym);
+  const label = { income: 'Income', expense: 'Expenses', transfer: 'Transfers' }[type];
+  const title = `${label} · ${new Date(ym + '-01T00:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' })} · ${cur}`;
+  modal({ title, foot: false, body: '<div class="muted">Loading…</div>' });
+  const lists = await Promise.all(people.map(async p => { try { const r = await api('GET', `/transactions?type=${type}&from=${from}&to=${to}&limit=5000`, undefined, { token: p.token }); return r.rows.map(t => ({ ...t, _who: p })); } catch { return []; } }));
+  const rows = lists.flat().filter(t => (t.account_currency || S.user.currency) === cur).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+  const fm = n => money(n, { cur });
+  const total = rows.reduce((s, t) => s + t.amount, 0);
+  const days = {}; rows.forEach(t => (days[t.date] = days[t.date] || []).push(t));
+  const many = people.length > 1;
+  const body = document.querySelector('.modal-body') || document.querySelector('.modal .body') || document.querySelector('.modal');
+  if (!body) return;
+  const dayName = d => new Date(d + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  body.innerHTML = `<div class="ml-sum"><div><span>Total ${label.toLowerCase()}</span><strong class="num ${type === 'income' ? 'pos' : type === 'expense' ? 'neg' : 'xfer'}">${fm(total)}</strong></div>
+      <div><span>Transactions</span><strong>${rows.length}</strong></div><div><span>Days</span><strong>${Object.keys(days).length}</strong></div></div>
+    ${rows.length ? Object.keys(days).sort().map(d => { const list = days[d]; const sub = list.reduce((s, t) => s + t.amount, 0);
+      return `<div class="ml-day"><div class="ml-dayhead"><b>${dayName(d)}</b><span class="num">${fm(sub)}</span></div>
+        ${list.map(t => `<div class="ml-row ${t._who.id === S.user.id ? 'mine' : ''}" ${t._who.id === S.user.id ? `data-mltx="${t.id}"` : ''}>
+          ${catBadge(type === 'transfer' ? 'transfer' : t.category_icon, type === 'transfer' ? '#3b82f6' : t.category_color)}
+          <div class="grow" style="min-width:0"><div class="ml-name">${esc(t.payee || (type === 'transfer' ? `${t.account_name || ''} → ${t.to_account_name || ''}` : t.category_name || 'Uncategorised'))}</div>
+            <div class="faint ml-meta">${esc([type === 'transfer' ? '' : t.category_name, t.account_name, many ? (t._who.id === S.user.id ? 'You' : t._who.name.split(' ')[0]) : '', t.note].filter(Boolean).join(' · '))}</div></div>
+          <strong class="num">${fm(t.amount)}</strong></div>`).join('')}</div>`; }).join('') : '<div class="muted" style="padding:20px 0;text-align:center">Nothing recorded in this month.</div>'}`;
+  body.querySelectorAll('[data-mltx]').forEach(el => el.onclick = () => { closeModal(); openTx({ from, to, type, search: '' }); });
+}
+async function renderMonthlySummary(box, mine, month, dash) {
   if (!box || !mine) return;
   const multi = getProfiles().length > 1;
   let scope = multi ? (S.msumScope || 'household') : 'me';
-  let m = mine, who = {};
+  let m = mine, who = {}, failed = [], members = [{ p: { id: S.user.id, name: S.user.name, token: S.token }, d: dash }];
+  const zeroRows = () => mine.months.map(k => ({ month: k, income: 0, expense: 0, transfer: 0, net: 0, count: 0 }));
+  // a tab for every currency you hold an account in, even before it has transactions
+  const withHeld = (mm, dashes) => { const have = new Set(mm.byCurrency.map(c => c.currency)); const extra = [];
+    dashes.forEach(({ d, p }) => (d && d.byCurrency || []).forEach(c => { if (c.accounts && !have.has(c.currency)) { have.add(c.currency); extra.push({ currency: c.currency, rows: zeroRows() }); } if (c.accounts) (who[c.currency] = who[c.currency] || new Set()).add(p.id === S.user.id ? 'me' : p.name.split(' ')[0]); }));
+    const all = [...mm.byCurrency, ...extra].sort((a, b) => (a.currency === S.user.currency ? -1 : b.currency === S.user.currency ? 1 : a.currency.localeCompare(b.currency)));
+    return { ...mm, byCurrency: all }; };
   if (scope === 'household') {
     box.innerHTML = '<div class="muted">Loading monthly summary…</div>';
     if (!S.fx) S.fx = await api('GET', '/fx').catch(() => null);
-    const ok = (await householdData(month)).filter(r => !r.err && r.d.monthly);
+    const all = await householdData(month);
+    failed = all.filter(r => r.err).map(r => r.p);
+    const ok = all.filter(r => !r.err && r.d.monthly); members = ok;
     const add = (a, b, f = 1) => a.map((r, i) => { const o = b[i]; return o ? { ...r, income: r.income + o.income * f, expense: r.expense + o.expense * f, transfer: r.transfer + o.transfer * f, net: r.net + o.net * f, count: r.count + o.count } : r; });
     const zero = mine.months.map(k => ({ month: k, income: 0, expense: 0, transfer: 0, net: 0, count: 0 }));
     const byCur = {}; let combined = zero;
     ok.forEach(r => {
       const byMonth = rows => mine.months.map(k => rows.find(x => x.month === k));
-      r.d.monthly.byCurrency.forEach(c => { byCur[c.currency] = add(byCur[c.currency] || zero, byMonth(c.rows)); (who[c.currency] = who[c.currency] || new Set()).add(r.p.token === S.token ? 'me' : r.p.name.split(' ')[0]); });
+      r.d.monthly.byCurrency.forEach(c => { byCur[c.currency] = add(byCur[c.currency] || zero, byMonth(c.rows)); (who[c.currency] = who[c.currency] || new Set()).add(r.p.id === S.user.id ? 'me' : r.p.name.split(' ')[0]); });
       combined = add(combined, byMonth(r.d.monthly.combined), fxConvert(1, r.d.currency || r.p.currency, S.user.currency) || 1);
     });
     m = { months: mine.months, combined, byCurrency: Object.keys(byCur).sort((a, b) => (a === S.user.currency ? -1 : b === S.user.currency ? 1 : a.localeCompare(b))).map(c => ({ currency: c, rows: byCur[c] })) };
   }
+  if (scope === 'me') who = {};
+  m = withHeld(m, members);
   const onlyMine = c => scope === 'me' || (who[c] && who[c].size === 1 && who[c].has('me'));
   const split = curMode() === 'split' && m.byCurrency.length > 1;
   const curs = split ? m.byCurrency.map(c => c.currency) : [];
@@ -535,18 +571,19 @@ async function renderMonthlySummary(box, mine, month) {
     const avg = k => used.length ? tot(k) / used.length : 0;
     const mb = k => monthBounds(k);
     const linkable = onlyMine(c);
-    const cell = (label, val, cls, f) => `<div class="ms-fig"><span>${label}</span>${f && linkable ? txLink(`<strong class="num ${cls}">${val}</strong>`, f) : `<strong class="num ${cls}">${val}</strong>`}</div>`;
+    const cell = (label, val, cls, f) => `<div class="ms-fig"><span>${label}</span>${f ? `<button type="button" class="ms-open lnk" data-msm="${f.month}" data-mst="${f.type}"><strong class="num ${cls}">${val}</strong></button>` : `<strong class="num ${cls}">${val}</strong>`}</div>`;
     const whoTxt = scope === 'household' && who[c] ? [...who[c]].map(x => x === 'me' ? 'You' : x).join(', ') : '';
     box.innerHTML = `<div class="card-head"><h3>Monthly summary</h3>${split ? '' : `<span class="faint" style="font-size:12.5px">${esc(c)}${m.byCurrency.length > 1 ? ' · combined' : ''}</span>`}</div>
       ${multi ? `<div class="seg ms-scope"><button type="button" data-msscope="household" class="${scope === 'household' ? 'on' : ''}">Household</button><button type="button" data-msscope="me" class="${scope === 'me' ? 'on' : ''}">Only me</button></div>` : ''}
       ${split ? `<div class="seg ms-tabs">${curs.map(x => `<button type="button" data-mscur="${esc(x)}" class="${x === cur ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>` : ''}
-      ${whoTxt ? `<div class="faint ms-who">${esc(c)} money of: ${esc(whoTxt)}${linkable ? '' : ' · open each person\'s profile to see their transactions'}</div>` : ''}
+      ${failed.length ? `<div class="ms-warn">${svgIcon('alertTri', 15)} <span>Couldn't load ${failed.map(f => `<b>${esc(f.name)}</b>`).join(', ')}'s money, so it is missing here. <button type="button" class="lnk" data-msrelogin="${esc(failed[0].id)}">Sign in to ${esc(failed[0].name.split(' ')[0])} again</button></span></div>` : ''}
+      ${whoTxt ? `<div class="faint ms-who">${esc(c)} money of: ${esc(whoTxt)}</div>` : ''}
       <div class="ms-head"><span>Month</span><span>Income</span><span>Expenses</span><span>Transfers</span><span>Net</span></div>
       <div class="ms-list">${list.map(r => `<div class="ms-row ${r.count ? '' : 'empty'}">
         <div class="ms-month">${(t => linkable ? txLink(t, mb(r.month)) : t)(`<b>${new Date(r.month + '-01T00:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</b>`)}<em>${r.count} transaction${r.count === 1 ? '' : 's'}</em></div>
-        ${cell('Income', fm(r.income), 'pos', r.income ? { ...mb(r.month), type: 'income' } : null)}
-        ${cell('Expenses', fm(r.expense), 'neg', r.expense ? { ...mb(r.month), type: 'expense' } : null)}
-        ${cell('Transfers', fm(r.transfer), 'xfer', r.transfer ? { ...mb(r.month), type: 'transfer' } : null)}
+        ${cell('Income', fm(r.income), 'pos', r.income ? { month: r.month, type: 'income' } : null)}
+        ${cell('Expenses', fm(r.expense), 'neg', r.expense ? { month: r.month, type: 'expense' } : null)}
+        ${cell('Transfers', fm(r.transfer), 'xfer', r.transfer ? { month: r.month, type: 'transfer' } : null)}
         ${cell('Net', (r.net > 0 ? '+' : '') + fm(r.net), r.net < 0 ? 'neg' : 'pos', null)}
       </div>`).join('')}</div>
       <div class="ms-row ms-total"><div class="ms-month"><b>Total · last ${list.length} months</b></div>
@@ -556,6 +593,8 @@ async function renderMonthlySummary(box, mine, month) {
       <button type="button" class="btn sm ghost ms-more">${showAll ? 'Show last 6 months' : 'Show last 12 months'}</button>`;
     box.querySelectorAll('[data-mscur]').forEach(b => b.onclick = () => { cur = S.msumCur = b.dataset.mscur; draw(); });
     box.querySelector('.ms-more').onclick = () => { showAll = S.msumAll = !showAll; draw(); };
+    box.querySelectorAll('[data-msm]').forEach(b => b.onclick = () => openMonthList(b.dataset.msm, b.dataset.mst, c, scope === 'household' ? members.map(x => x.p) : [{ id: S.user.id, name: S.user.name, token: S.token }]));
+    box.querySelectorAll('[data-msrelogin]').forEach(b => b.onclick = () => switchProfile(b.dataset.msrelogin));
     box.querySelectorAll('[data-msscope]').forEach(b => b.onclick = () => { S.msumScope = b.dataset.msscope; renderMonthlySummary(box, mine, month); });
   };
   draw();
@@ -563,7 +602,7 @@ async function renderMonthlySummary(box, mine, month) {
 function householdData(month) {
   const key = month + '|' + getProfiles().map(p => p.token).join(',');
   if (!S.hh || S.hh.key !== key || Date.now() - S.hh.at > 4000) S.hh = { key, at: Date.now(), p: Promise.all(getProfiles().map(async p => {
-    try { const d = p.token === S.token && S.lastDash && S.lastDash.month === month ? S.lastDash : await api('GET', `/dashboard?month=${month}`, undefined, { token: p.token }); return { p, d }; }
+    try { const d = p.id === S.user.id && S.lastDash && S.lastDash.month === month ? S.lastDash : await api('GET', `/dashboard?month=${month}`, undefined, { token: p.token }); return { p, d }; }
     catch { return { p, err: true }; }
   })) };
   return S.hh.p;
@@ -680,7 +719,7 @@ views.dashboard = async el => {
   const rmS = $('#rm-sample-d', el); if (rmS) rmS.onclick = () => removeSampleData();
   if ($('#household', el)) renderHousehold($('#household', el), month);
   S.lastDash = d;
-  renderMonthlySummary($('#msum', el), d.monthly, month);
+  renderMonthlySummary($('#msum', el), d.monthly, month, d);
   cashflowChart($('#c-flow', el), d.flow, (i, ds) => openTx({ ...monthBounds(d.flow[i].month), type: ds === 0 ? 'income' : 'expense' }));
   if (d.byCategory.length) donutChart($('#c-cat', el), d.byCategory, i => openTx({ ...monthBounds(month), type: 'expense', category_id: d.byCategory[i].id ?? 'none' }));
   bindTxRows($('#recent', el), d.recent);
