@@ -468,6 +468,20 @@ function createApp({ jwtSecret }) {
     const months = []; const [y, mo] = ym.split('-').map(Number);
     for (let i = 5; i >= 0; i--) { const d = new Date(Date.UTC(y, mo - 1 - i, 1)); months.push(d.toISOString().slice(0, 7)); }
     const flow = months.map(k => { const r = monthRange(k); const v = db.get(`SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount_main END),0) inc, COALESCE(SUM(CASE WHEN type='expense' THEN amount_main END),0) exp FROM transactions WHERE user_id=? AND date BETWEEN ? AND ?`, [uid, r.start, r.end]); return { month: k, income: round2(v.inc), expense: round2(v.exp) }; });
+    // monthly summary: income / expenses / transfers for the last 12 months, per account currency and combined
+    const sumMonths = []; for (let i = 0; i < 12; i++) { const d = new Date(Date.UTC(y, mo - 1 - i, 1)); sumMonths.push(d.toISOString().slice(0, 7)); }
+    const sumRange = { start: monthRange(sumMonths[11]).start, end };
+    const sumRows = db.all(`SELECT substr(t.date,1,7) month, COALESCE(a.currency, ?) cur, t.type, SUM(t.amount) amt, SUM(COALESCE(t.amount_main, t.amount)) amt_main, COUNT(*) n
+      FROM transactions t LEFT JOIN accounts a ON a.id=t.account_id WHERE t.user_id=? AND t.date BETWEEN ? AND ? GROUP BY month, cur, t.type`, [req.user.currency, uid, sumRange.start, sumRange.end]);
+    const blank = () => ({ income: 0, expense: 0, transfer: 0, count: 0 });
+    const perCur = {}, combined = {};
+    sumRows.forEach(r => {
+      const c = (perCur[r.cur] = perCur[r.cur] || {}); const m = (c[r.month] = c[r.month] || blank()); m[r.type] += r.amt; m.count += r.n;
+      const k = (combined[r.month] = combined[r.month] || blank()); k[r.type] += r.amt_main; k.count += r.n;
+    });
+    const tidy = (src) => sumMonths.map(k => { const v = src[k] || blank(); return { month: k, income: round2(v.income), expense: round2(v.expense), transfer: round2(v.transfer), net: round2(v.income - v.expense), count: v.count }; });
+    const monthly = { months: sumMonths, combined: tidy(combined),
+      byCurrency: Object.keys(perCur).sort((a, b) => (a === req.user.currency ? -1 : b === req.user.currency ? 1 : a.localeCompare(b))).map(c => ({ currency: c, rows: tidy(perCur[c]) })) };
     const byCategory = db.all(`SELECT t.category_id AS id, COALESCE(c.name,'Uncategorised') name, COALESCE(c.color,'#94a3b8') color, COALESCE(c.icon,'•') icon, SUM(t.amount_main) total
       FROM transactions t LEFT JOIN categories c ON c.id=t.category_id WHERE t.user_id=? AND t.type='expense' AND t.date BETWEEN ? AND ? GROUP BY t.category_id ORDER BY total DESC`, [uid, start, end]).map(r => ({ ...r, total: round2(r.total) }));
     const in30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
@@ -491,7 +505,7 @@ function createApp({ jwtSecret }) {
       .filter(b => b.currency === main || b.accounts || b.income || b.expense)
       .sort((a, b) => (a.currency === main ? -1 : b.currency === main ? 1 : a.currency.localeCompare(b.currency)));
     return {
-      currency: main, byCurrency,
+      currency: main, byCurrency, monthly,
       month: ym,
       netWorth: round2(assets - liabilitiesAcc - owe + owed), assets: round2(assets + owed), liabilities: round2(liabilitiesAcc + owe),
       income: round2(m.inc), expense: round2(m.exp), savingsRate: m.inc ? Math.round(((m.inc - m.exp) / m.inc) * 100) : 0,

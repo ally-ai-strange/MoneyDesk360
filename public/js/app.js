@@ -207,6 +207,7 @@ function renderAuth(mode = 'login') {
     </div>
     <div class="auth-form"><form class="box" id="auth-form">
       <div class="logo show-sm" style="padding:0 0 22px"><img src="/icons/icon.svg" alt=""><div>MoneyDesk 360<small>MONEY MANAGEMENT</small></div></div>
+      ${S.addingProfile ? '' : iosInstallHint()}
       <h1>${S.addingProfile ? (reg ? 'Add a new user' : 'Add another user') : (reg ? 'Create your account' : 'Welcome back')}</h1>
       <p class="muted" style="margin:0 0 22px">${S.addingProfile ? `Create a new profile, or sign in to an existing one. ${esc(S.user ? S.user.name : 'You')} stays signed in — switch any time from the profile menu.` : (reg ? 'Start managing your money in under a minute.' : 'Sign in to continue to your dashboard.')}</p>
       ${reg ? `<div class="field"><label>Full name</label><input class="input" name="name" required autocomplete="name"></div>` : ''}
@@ -499,6 +500,43 @@ function curCard(c, isMainCard) {
       <div><span>Saved</span><strong class="num ${c.saved < 0 ? 'neg' : ''}">${m(c.saved)}</strong><em>${c.income ? `Savings rate ${c.savingsRate}%` : ''}</em></div>
     </div></div>`;
 }
+// ---- Monthly summary: total income / expenses / transfers per month ----
+function renderMonthlySummary(box, m) {
+  if (!box || !m) return;
+  const split = curMode() === 'split' && m.byCurrency.length > 1;
+  const curs = split ? m.byCurrency.map(c => c.currency) : [];
+  let cur = S.msumCur && curs.includes(S.msumCur) ? S.msumCur : curs[0];
+  let showAll = !!S.msumAll;
+  const draw = () => {
+    const rows = split ? m.byCurrency.find(c => c.currency === cur).rows : m.combined;
+    const c = split ? cur : S.user.currency;
+    const fm = n => money(n, { cur: c, whole: true });
+    const list = showAll ? rows : rows.slice(0, 6);
+    const used = list.filter(r => r.count);
+    const tot = k => used.reduce((s, r) => s + r[k], 0);
+    const avg = k => used.length ? tot(k) / used.length : 0;
+    const mb = k => monthBounds(k);
+    const cell = (label, val, cls, f) => `<div class="ms-fig"><span>${label}</span>${f ? txLink(`<strong class="num ${cls}">${val}</strong>`, f) : `<strong class="num ${cls}">${val}</strong>`}</div>`;
+    box.innerHTML = `<div class="card-head"><h3>Monthly summary</h3>${split ? '' : `<span class="faint" style="font-size:12.5px">${esc(c)}${m.byCurrency.length > 1 ? ' · combined' : ''}</span>`}</div>
+      ${split ? `<div class="seg ms-tabs">${curs.map(x => `<button type="button" data-mscur="${esc(x)}" class="${x === cur ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>` : ''}
+      <div class="ms-head"><span>Month</span><span>Income</span><span>Expenses</span><span>Transfers</span><span>Net</span></div>
+      <div class="ms-list">${list.map(r => `<div class="ms-row ${r.count ? '' : 'empty'}">
+        <div class="ms-month">${txLink(`<b>${new Date(r.month + '-01T00:00:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</b>`, mb(r.month))}<em>${r.count} transaction${r.count === 1 ? '' : 's'}</em></div>
+        ${cell('Income', fm(r.income), 'pos', r.income ? { ...mb(r.month), type: 'income' } : null)}
+        ${cell('Expenses', fm(r.expense), 'neg', r.expense ? { ...mb(r.month), type: 'expense' } : null)}
+        ${cell('Transfers', fm(r.transfer), 'xfer', r.transfer ? { ...mb(r.month), type: 'transfer' } : null)}
+        ${cell('Net', (r.net > 0 ? '+' : '') + fm(r.net), r.net < 0 ? 'neg' : 'pos', null)}
+      </div>`).join('')}</div>
+      <div class="ms-row ms-total"><div class="ms-month"><b>Total · last ${list.length} months</b></div>
+        ${cell('Income', fm(tot('income')), 'pos')}${cell('Expenses', fm(tot('expense')), 'neg')}${cell('Transfers', fm(tot('transfer')), 'xfer')}${cell('Net', fm(tot('net')), tot('net') < 0 ? 'neg' : 'pos')}</div>
+      <div class="ms-row ms-avg"><div class="ms-month"><b>Monthly average</b><em>${used.length} active month${used.length === 1 ? '' : 's'}</em></div>
+        ${cell('Income', fm(avg('income')), '')}${cell('Expenses', fm(avg('expense')), '')}${cell('Transfers', fm(avg('transfer')), '')}${cell('Net', fm(avg('net')), '')}</div>
+      <button type="button" class="btn sm ghost ms-more">${showAll ? 'Show last 6 months' : 'Show last 12 months'}</button>`;
+    box.querySelectorAll('[data-mscur]').forEach(b => b.onclick = () => { cur = S.msumCur = b.dataset.mscur; draw(); });
+    box.querySelector('.ms-more').onclick = () => { showAll = S.msumAll = !showAll; draw(); };
+  };
+  draw();
+}
 async function renderHousehold(box, month) {
   if (!S.fx) S.fx = await api('GET', '/fx').catch(() => null);
   const profiles = getProfiles();
@@ -580,6 +618,7 @@ views.dashboard = async el => {
   el.innerHTML = topbar(`Hello, ${esc(S.user.name.split(' ')[0])}`, 'Here’s where your money stands',
     `<div class="row"><button class="icon-btn" id="m-prev">${ic('chevL')}</button><strong style="min-width:130px;text-align:center">${fmtMonth(month)}</strong><button class="icon-btn" id="m-next" ${month >= thisMonth() ? 'disabled style="opacity:.3"' : ''}>${ic('chevR')}</button></div>`) + `
   ${d.accounts.some(a => SAMPLE_ACCOUNTS.includes(a.name)) ? `<div class="banner info-b">${svgIcon('sparkles', 20)}<div class="grow"><strong>You're viewing sample data.</strong> Explore freely, then remove it to start with your own numbers.</div><button class="btn sm" id="rm-sample-d">Remove sample data</button></div>` : ''}
+  ${iosInstallHint()}
   ${alertBanner}
   ${getProfiles().length > 1 ? '<div id="household" class="card household" style="margin-bottom:16px"><div class="muted">Loading household…</div></div>' : ''}
   ${d.byCurrency && d.byCurrency.length > 1 ? curModeSwitch() : ''}
@@ -593,6 +632,7 @@ views.dashboard = async el => {
   <div class="grid g-main" style="margin-top:16px">
     <div class="stack">
       <div class="card"><div class="card-head"><h3>Cash flow · last 6 months</h3><a href="#/reports" class="btn sm ghost">Reports</a></div><div class="chart-box"><canvas id="c-flow"></canvas></div></div>
+      ${d.monthly ? '<div class="card" id="msum"></div>' : ''}
       <div class="grid g-2">
         <div class="card"><div class="card-head"><h3>Spending by category</h3></div>
           ${d.byCategory.length ? `<div class="chart-box sm"><canvas id="c-cat"></canvas></div><div class="list" style="margin-top:10px">${d.byCategory.slice(0, 5).map(c => `<div class="row between" style="padding:5px 0;font-size:14px"><span class="row" style="gap:8px"><i style="width:10px;height:10px;border-radius:3px;background:${c.color}"></i>${txLink(esc(c.name), { ...monthBounds(month), type: 'expense', category_id: c.id ?? 'none' })}</span><span class="num">${money(c.total, { whole: true })} <span class="faint">${Math.round(c.total / catTotal * 100)}%</span></span></div>`).join('')}</div>` : emptyState('🧾', 'No spending this month')}
@@ -612,6 +652,7 @@ views.dashboard = async el => {
   const altSel = $('#alt-cur', el); if (altSel) altSel.onchange = () => { try { localStorage.setItem('md-alt-cur-' + S.user.id, altSel.value); } catch {} route(); };
   const rmS = $('#rm-sample-d', el); if (rmS) rmS.onclick = () => removeSampleData();
   if ($('#household', el)) renderHousehold($('#household', el), month);
+  renderMonthlySummary($('#msum', el), d.monthly);
   cashflowChart($('#c-flow', el), d.flow, (i, ds) => openTx({ ...monthBounds(d.flow[i].month), type: ds === 0 ? 'income' : 'expense' }));
   if (d.byCategory.length) donutChart($('#c-cat', el), d.byCategory, i => openTx({ ...monthBounds(month), type: 'expense', category_id: d.byCategory[i].id ?? 'none' }));
   bindTxRows($('#recent', el), d.recent);
@@ -1745,7 +1786,24 @@ views['plan-report'] = async el => {
 
 // ================= downloads =================
 function saveBlob(blob, name) { if (window.MD_SAVE_BLOB) { window.MD_SAVE_BLOB(blob, name).then(done => { if (!done) saveBlobWeb(blob, name); }).catch(e => toast(e.message, true)); return; } saveBlobWeb(blob, name); }
-function saveBlobWeb(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+async function saveBlobWeb(blob, name) {
+  // iPhone / iPad: open the Share sheet so the file can go to Files, iCloud Drive, Mail or WhatsApp
+  if (IS_IOS && navigator.canShare) { try { const f = new File([blob], name, { type: blob.type || 'application/octet-stream' }); if (navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: name }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } }
+ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+// ---- iPhone / iPad support ----
+const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (IS_IOS) document.documentElement.classList.add('ios');
+const IS_STANDALONE = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+// ask the browser to keep the on-device data (Safari can otherwise clear website data that is not used for a while)
+if (window.MD_OFFLINE && !window.MD_NATIVE && navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {});
+function iosInstallHint() {
+  if (!IS_IOS || IS_STANDALONE || window.MD_NATIVE || window.MD_DEMO || !window.MD_OFFLINE) return '';
+  try { if (localStorage.getItem('md-ios-hint') === 'off') return ''; } catch {}
+  return `<div class="card ios-hint" id="ios-hint"><div class="row" style="gap:12px;align-items:flex-start"><img src="icons/apple-touch-icon.png" alt="" width="44" height="44" style="border-radius:11px;flex:none">
+    <div class="grow"><strong>Install MoneyDesk on your iPhone</strong><div class="muted" style="font-size:13.5px;margin-top:3px">Tap <b>Share</b> <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg> in Safari, then <b>Add to Home Screen</b>. It then opens full-screen, works offline and keeps your data on this iPhone.</div></div>
+    <button class="btn sm ghost" id="ios-hint-x" aria-label="Hide">✕</button></div></div>`;
+}
+document.addEventListener('click', e => { if (e.target.closest('#ios-hint-x')) { try { localStorage.setItem('md-ios-hint', 'off'); } catch {} document.getElementById('ios-hint')?.remove(); } });
 const downloadFile = guard(async (url, name) => { const res = await api('GET', url, undefined, true); if (!res.ok) throw new Error('Download failed'); saveBlob(await res.blob(), name); });
 
 // ================= router =================

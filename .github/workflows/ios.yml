@@ -1,0 +1,73 @@
+name: Build MoneyDesk 360 iOS app
+
+# Builds the native iPhone app on a Mac runner.
+# Without Apple signing secrets it publishes an UNSIGNED .ipa that you can sign and install
+# from Windows with Sideloadly (free Apple ID) or with your own Apple Developer account.
+on:
+  push:
+    branches: [main]
+    paths: [ 'public/**', 'server/**', 'mobile/**', 'package.json', 'capacitor.config.json', '.github/workflows/ios.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-build
+  cancel-in-progress: true
+
+env:
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+jobs:
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - name: Build offline app
+        run: node mobile/build.js
+      - name: Create iOS project
+        run: |
+          [ -d ios ] || npx cap add ios
+          npx cap sync ios
+      - name: App icon, name and permissions
+        run: |
+          ICONSET=ios/App/App/Assets.xcassets/AppIcon.appiconset
+          rm -f $ICONSET/*.png
+          cp mobile/ios-icon-1024.png $ICONSET/AppIcon-512@2x.png
+          cat > $ICONSET/Contents.json <<'JSON'
+          {"images":[{"filename":"AppIcon-512@2x.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}
+          JSON
+          PL=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName MoneyDesk" $PL
+          /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" $PL || true
+          VER="1.0.${{ github.run_number }}"
+          sed -i '' "s/MARKETING_VERSION = [^;]*;/MARKETING_VERSION = $VER;/g; s/CURRENT_PROJECT_VERSION = [^;]*;/CURRENT_PROJECT_VERSION = ${{ github.run_number }};/g" ios/App/App.xcodeproj/project.pbxproj
+      - name: Build (unsigned)
+        working-directory: ios/App
+        run: |
+          if [ -d App.xcworkspace ]; then TARGET="-workspace App.xcworkspace"; else TARGET="-project App.xcodeproj"; fi
+          xcodebuild $TARGET -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -30
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          mkdir -p Payload && cp -R "$APP" Payload/
+          zip -qry "$GITHUB_WORKSPACE/MoneyDesk360-iOS-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: MoneyDesk360-iOS, path: MoneyDesk360-iOS-unsigned.ipa }
+      - name: Publish download (GitHub Release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios-v1.0.${{ github.run_number }}
+          name: MoneyDesk 360 for iPhone v1.0.${{ github.run_number }}
+          body: |
+            Native iPhone app (unsigned). Apple requires every app to be signed before an iPhone will install it:
+            - Easiest (no Mac needed): install Sideloadly on Windows, connect the iPhone with a cable, drag this .ipa in, sign with your Apple ID. With a free Apple ID it must be refreshed every 7 days.
+            - Or use an Apple Developer account (USD 99/year) to sign it and install via TestFlight.
+            No signing at all? Open https://ally-ai-strange.github.io/MoneyDesk360/ in Safari and tap Share > Add to Home Screen.
+          files: MoneyDesk360-iOS-unsigned.ipa
+          make_latest: false
