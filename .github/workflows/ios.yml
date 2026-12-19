@@ -46,6 +46,8 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" $PL || true
           /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" $PL || true
           /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'MoneyDesk uses the microphone so you can add transactions by voice.'" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :NSSpeechRecognitionUsageDescription string 'MoneyDesk turns what you say into transactions and answers your questions.'" $PL || true
           VER="1.0.${{ github.run_number }}"
           sed -i '' "s/MARKETING_VERSION = [^;]*;/MARKETING_VERSION = $VER;/g; s/CURRENT_PROJECT_VERSION = [^;]*;/CURRENT_PROJECT_VERSION = ${{ github.run_number }};/g" ios/App/App.xcodeproj/project.pbxproj
       - name: Build (unsigned)

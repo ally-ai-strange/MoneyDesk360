@@ -65,6 +65,7 @@ const ic = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none"
 
 // ================= professional line-icon set (Lucide-style, ISC) =================
 const I = {
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><path d="M12 18v4"/><path d="M8 22h8"/>',
   wallet: '<path d="M20 12V8H6a2 2 0 0 1 0-4h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/>',
   briefcase: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
   building: '<path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h.01M15 9h.01M9 13h.01M15 13h.01M9 17h.01M15 17h.01"/>',
@@ -278,6 +279,7 @@ function renderShell(active) {
     <main class="main" id="view"><div class="empty">Loading…</div></main>
   </div>
   <button class="fab" id="fab" title="Add transaction">${ic('plus')}</button>
+  <button class="voice-fab" id="vfab" title="Voice assistant – speak to add or ask" aria-label="Voice assistant">${svgIcon('mic', 22)}</button>
   <nav class="bottom-nav">
     <a href="#/dashboard" class="${active === 'dashboard' ? 'active' : ''}">${ic('dashboard')}Home</a>
     <a href="#/transactions" class="${active === 'transactions' ? 'active' : ''}">${ic('tx')}Activity</a>
@@ -290,6 +292,7 @@ function renderShell(active) {
   $('#logout').onclick = logout;
   $('#prof').onclick = profileMenu; $('#prof-m').onclick = profileMenu;
   $('#fab').onclick = $('#fab-m').onclick = () => txModal();
+  $('#vfab').onclick = () => voiceAssistant({ listenNow: true });
   $('#more-m').onclick = () => modal({ title: 'More', body: `<div class="sheet-menu">${NAV.filter(([k]) => !['dashboard', 'transactions', 'budgets'].includes(k)).map(([k, l, i]) => `<a href="#/${k}" data-close>${ic(i || k)}${l}</a>`).join('')}<a href="#" id="m-users">${svgIcon('users', 20)}Switch / add user</a><a href="#" id="m-logout">${ic('logout')}Sign out</a></div>`, foot: false, onOpen: m => { $$('[data-close]', m).forEach(a => a.addEventListener('click', () => closeModal())); $('#m-logout', m).onclick = e => { e.preventDefault(); closeModal(); logout(); }; $('#m-users', m).onclick = e => { e.preventDefault(); profileMenu(); }; } });
 }
 
@@ -335,13 +338,14 @@ async function txModal(tx = null, preset = {}) {
   if (!S.accounts.length) await loadRefs();
   if (!S.accounts.length) { toast('Add an account first', true); location.hash = '#/accounts'; return; }
   let type = tx?.type || preset.type || 'expense';
-  const v = { amount: tx?.amount ?? preset.amount ?? '', account_id: tx?.account_id ?? preset.account_id ?? S.accounts.find(a => !a.archived)?.id, to_account_id: tx?.to_account_id ?? '', category_id: tx?.category_id ?? preset.category_id ?? '', date: tx?.date ?? today(), payee: tx?.payee ?? preset.payee ?? '', note: tx?.note ?? '', tags: tx?.tags ?? '' };
+  const v = { amount: tx?.amount ?? preset.amount ?? '', account_id: tx?.account_id ?? preset.account_id ?? S.accounts.find(a => !a.archived)?.id, to_account_id: tx?.to_account_id ?? preset.to_account_id ?? '', category_id: tx?.category_id ?? preset.category_id ?? '', date: tx?.date ?? preset.date ?? today(), payee: tx?.payee ?? preset.payee ?? '', note: tx?.note ?? preset.note ?? '', tags: tx?.tags ?? '' };
   modal({
     title: tx ? 'Edit transaction' : 'New transaction',
     body: `
+      ${tx ? '' : `<button type="button" class="va-open" id="tx-voice">${svgIcon('mic', 16)} Say it instead</button>`}
       <div class="seg" id="tx-type" style="margin-bottom:16px">${['expense', 'income', 'transfer'].map(t => `<button type="button" data-t="${t}" class="${t} ${t === type ? 'on' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
       <div class="field"><label>Amount</label>
-        <div class="amt-row"><select class="input cur-pick" name="pay_currency" id="pay-cur" aria-label="Currency" title="Change the currency of this amount">${CURRENCIES.map(c => opt(c, c, tx?.orig_currency || '')).join('')}</select>
+        <div class="amt-row"><select class="input cur-pick" name="pay_currency" id="pay-cur" aria-label="Currency" title="Change the currency of this amount">${CURRENCIES.map(c => opt(c, c, tx?.orig_currency || preset.pay_currency || '')).join('')}</select>
         <input class="input num" name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" value="${esc(tx?.orig_currency ? tx.orig_amount : v.amount)}" required style="font-size:22px;font-weight:700"></div>
         <span class="faint num" id="fx-hint" style="font-size:12.5px"></span></div>
       <div class="field hidden" id="f-charged"><label>Charged to account (<span id="charged-cur"></span>)</label><input class="input num" name="charged" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(tx?.orig_currency ? tx.amount : '')}"><span class="faint" style="font-size:12px">Converted with your exchange rate — change it to match your bank or card statement.</span></div>
@@ -358,6 +362,7 @@ async function txModal(tx = null, preset = {}) {
       <div class="field"><label>Note</label><input class="input" name="note" value="${esc(v.note)}" placeholder="Optional"></div>
       <div class="field"><label>Tags</label><input class="input" name="tags" value="${esc(v.tags)}" placeholder="comma separated, e.g. work, trip"></div>`,
     onOpen: f => {
+      const vb = $('#tx-voice', f); if (vb) vb.onclick = () => { closeModal(); voiceAssistant({ listenNow: true }); };
       const sync = () => {
         $$('#tx-type button', f).forEach(b => b.classList.toggle('on', b.dataset.t === type));
         $('#f-to', f).classList.toggle('hidden', type !== 'transfer');
@@ -1857,6 +1862,472 @@ async function saveBlobWeb(blob, name) {
   // iPhone / iPad: open the Share sheet so the file can go to Files, iCloud Drive, Mail or WhatsApp
   if (IS_IOS && navigator.canShare) { try { const f = new File([blob], name, { type: blob.type || 'application/octet-stream' }); if (navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: name }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } }
  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+// ==VOICE-PARSE==
+// Voice / typed sentence → transaction draft or question. Pure function (no DOM), English.
+const VOICE_CUR = [
+  [/\b(saudi\s+)?riyals?\b|\bsar\b|\bsr\b|﷼/, 'SAR'], [/\bpesos?\b|\bphp\b|₱|\bphilippine\b/, 'PHP'], [/\b(us\s+)?dollars?\b|\busd\b|\bbucks?\b|\$/, 'USD'],
+  [/\bdirhams?\b|\baed\b/, 'AED'], [/\beuros?\b|\beur\b|€/, 'EUR'], [/\bpounds?\b|\bgbp\b|£/, 'GBP'], [/\brupees?\b|\binr\b|₹/, 'INR'],
+  [/\bdinars?\b|\bkwd\b/, 'KWD'], [/\bqar\b|\bqatari\b/, 'QAR'], [/\byen\b|\bjpy\b/, 'JPY'], [/\byuan\b|\bcny\b|\brmb\b/, 'CNY']];
+const VOICE_CAT_WORDS = [ // category name pattern → words people say
+  [/grocer|supermarket|market/, 'grocery groceries supermarket market panda danube lulu othaim tamimi carrefour hyper bindawood nesto puregold sm savemore vegetables fruits'],
+  [/dining|restaurant|food|eat/, 'restaurant lunch dinner breakfast coffee cafe food eat ate meal snack albaik al baik mcdonalds mcdonald kfc starbucks jollibee pizza burger shawarma barbeque bbq takeaway delivery hungerstation jahez talabat'],
+  [/transport|fuel|car|travel/, 'fuel gas petrol diesel taxi uber careem bus metro train parking aldrees sasco toll car wash'],
+  [/utilit|electric|bill/, 'electricity electric water sewage sec utility utilities meralco'],
+  [/phone|internet|mobile|telecom/, 'phone internet wifi mobile stc mobily zain globe smart load prepaid data'],
+  [/rent|housing|home/, 'rent housing landlord apartment flat house'],
+  [/health|medical|pharm/, 'doctor pharmacy medicine hospital clinic dental dentist nahdi aldawaa health lab'],
+  [/shop|cloth|apparel/, 'shopping clothes shoes amazon noon shein mall dress shirt'],
+  [/entertain|fun|leisure/, 'movie cinema game games concert entertainment'],
+  [/educat|school|tuition/, 'school tuition books course education university'],
+  [/family|support|remit/, 'family mom mother mum dad father wife husband kids children son daughter remittance padala sibling brother sister parents'],
+  [/charity|donat|zakat|sadaq/, 'charity donation zakat sadaqah church tithe'],
+  [/insur/, 'insurance premium'],
+  [/subscri/, 'subscription membership netflix spotify shahid youtube icloud'],
+  [/salary|payroll|wage/, 'salary payroll wage paycheck sahod pay day payday'],
+  [/freelanc|side|business/, 'freelance client project gig commission sideline'],
+  [/invest|dividend|interest/, 'dividend dividends interest investment stocks'],
+  [/gift/, 'gift present birthday'],
+];
+const VOICE_NUM = { zero: 0, oh: 0, one: 1, a: 1, an: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const VOICE_MULT = { hundred: 100, thousand: 1000, k: 1000, million: 1e6, m: 1e6 };
+const VOICE_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const VOICE_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+function voiceWordsToDigits(s) {
+  // "two thousand five hundred and fifty" → "2550", "1.5k" → "1500", "2,500" → "2500"
+  s = s.replace(/(\d),(?=\d{3}\b)/g, '$1').replace(/(\d+(?:\.\d+)?)\s?(k|thousand)\b/g, (m, n) => String(Math.round(parseFloat(n) * 1000 * 100) / 100))
+       .replace(/(\d+(?:\.\d+)?)\s?(m|million)\b/g, (m, n) => String(parseFloat(n) * 1e6)).replace(/(\d+)\s+hundred\b/g, (m, n) => String(+n * 100));
+  const toks = s.split(/(\s+)/); const out = []; let cur = null, total = 0, seen = false;
+  const flush = () => { if (seen) { out.push(String(total + (cur || 0))); out.push(' '); } cur = null; total = 0; seen = false; };
+  for (let i = 0; i < toks.length; i++) {
+    const w = toks[i]; if (/^\s+$/.test(w)) { if (!seen) out.push(w); continue; }
+    const lw = w.toLowerCase();
+    if (lw in VOICE_NUM && !((lw === 'a' || lw === 'an' || lw === 'oh') && !(toks[i + 2] && /^(hundred|thousand|million)$/i.test(toks[i + 2])))) { cur = (cur || 0) + VOICE_NUM[lw]; seen = true; continue; }
+    if (seen && (lw === 'hundred')) { cur = (cur || 1) * 100; continue; }
+    if (seen && (lw === 'thousand' || lw === 'million')) { total += (cur || 1) * VOICE_MULT[lw]; cur = 0; continue; }
+    if (seen && lw === 'and' && toks[i + 2] && toks[i + 2].toLowerCase() in VOICE_NUM) continue;
+    if (seen && (lw === 'point') && toks[i + 2] && /^\d|^(zero|one|two|three|four|five|six|seven|eight|nine)$/.test(toks[i + 2])) { // "twelve point five"
+      const d = toks[i + 2].toLowerCase(); const dv = /^\d+$/.test(d) ? d : String(VOICE_NUM[d]); out.push(String(total + (cur || 0)) + '.' + dv); out.push(' '); cur = null; total = 0; seen = false; i += 2; continue; }
+    flush(); out.push(w);
+  }
+  flush();
+  return out.join('').replace(/\s+/g, ' ').trim();
+}
+
+function voiceDate(t, todayStr) {
+  const base = new Date(todayStr + 'T12:00:00Z'); const iso = d => d.toISOString().slice(0, 10);
+  const add = n => { const d = new Date(base); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+  if (/\bday before yesterday\b/.test(t)) return { date: add(-2), m: /\b(the )?day before yesterday\b/ };
+  if (/\byesterday\b|\bkahapon\b/.test(t)) return { date: add(-1), m: /\byesterday\b|\bkahapon\b/ };
+  if (/\btoday\b|\bthis morning\b|\btonight\b|\bngayon\b/.test(t)) return { date: iso(base), m: /\btoday\b|\bthis morning\b|\btonight\b|\bngayon\b/ };
+  let m = t.match(/\b(?:last|on|this past)\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/);
+  if (m) { const want = VOICE_DAYS.indexOf(m[1]); let diff = (base.getUTCDay() - want + 7) % 7; if (diff === 0) diff = 7; return { date: add(-diff), m: new RegExp(m[0]) }; }
+  m = t.match(/\b(\d{1,2})\s+days?\s+ago\b/); if (m) return { date: add(-+m[1]), m: new RegExp(m[0]) };
+  const mo = VOICE_MONTHS.join('|'), short = VOICE_MONTHS.map(x => x.slice(0, 3)).join('|');
+  m = t.match(new RegExp(`\\b(?:on\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${mo}|${short})\\b`)) || null;
+  let day, month;
+  if (m) { day = +m[1]; month = m[2]; }
+  else { m = t.match(new RegExp(`\\b(?:on\\s+)?(${mo}|${short})\\.?\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\b`)); if (m) { month = m[1]; day = +m[2]; } }
+  if (m && day >= 1 && day <= 31) {
+    const mi = VOICE_MONTHS.findIndex(x => x.startsWith(month.slice(0, 3)));
+    let y = base.getUTCFullYear(); const d = new Date(Date.UTC(y, mi, day, 12)); if (d > base) d.setUTCFullYear(y - 1);
+    return { date: iso(d), m: new RegExp(m[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) };
+  }
+  m = t.match(/\bon\s+the\s+(\d{1,2})(?:st|nd|rd|th)?\b|\bon\s+(\d{1,2})(?:st|nd|rd|th)\b/);
+  if (m) { const dd = +(m[1] || m[2]); if (dd >= 1 && dd <= 31) { const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), dd, 12)); if (d > base) d.setUTCMonth(d.getUTCMonth() - 1); return { date: iso(d), m: new RegExp(m[0]) }; } }
+  return null;
+}
+
+const voiceNorm = s => s.replace(/(\d),(?=\d{3}\b)/g, '$1').toLowerCase().replace(/[’']/g, '').replace(/[^\p{L}\p{N}$€£₹₱﷼.\s-]/gu, ' ').replace(/\s+/g, ' ').trim();
+const VOICE_STOP = new Set(['my', 'the', 'a', 'an', 'account', 'acct', 'card', 'and', 'of', 'to', 'from', 'in', 'on', 'for']);
+
+// best account by name; generic words ("card", "cash", "bank", "savings", "wallet") fall back to account type
+function voiceFindAccount(phrase, accounts, preferCur) {
+  if (!phrase) return null; const p = ' ' + voiceNorm(phrase) + ' ';
+  let best = null, bestScore = 0;
+  accounts.filter(a => !a.archived).forEach(a => {
+    const n = voiceNorm(a.name); let score = 0;
+    if (p.includes(' ' + n + ' ')) score = 10 + n.length;
+    else if (n.replace(/\s/g, '').length > 3 && p.replace(/\s/g, '').includes(n.replace(/\s/g, ''))) score = 11 + n.length;
+    else { const words = n.split(' ').filter(w => w.length > 1 && !VOICE_STOP.has(w)); const hit = words.filter(w => p.includes(' ' + w + ' ') || p.includes(' ' + w.replace(/s$/, '') + ' ')).length; if (hit) score = hit * 3 + (hit === words.length ? 3 : 0); }
+    const typeWords = { credit: /\b(credit|card|visa|mastercard|amex)\b/, cash: /\b(cash|wallet|pocket)\b/, savings: /\b(savings?|ipon)\b/, bank: /\b(bank|debit|checking|current)\b/, ewallet: /\b(gcash|maya|stc pay|wallet|e-?wallet)\b/, investment: /\b(invest\w*|broker\w*|stocks?)\b/, loan: /\bloan\b/ };
+    if (!score && typeWords[a.type] && typeWords[a.type].test(p)) score = 2;
+    if (score && preferCur && a.currency === preferCur) score += 0.5;
+    if (score > bestScore) { bestScore = score; best = a; }
+  });
+  return best;
+}
+function voiceFindCategory(text, categories, type) {
+  const t = ' ' + voiceNorm(text) + ' '; let best = null, bestScore = 0;
+  categories.filter(c => !type || (c.kind || c.type) === type).forEach(c => {
+    const n = voiceNorm(c.name); let score = 0;
+    if (t.includes(' ' + n + ' ')) score = 20 + n.length;
+    else n.split(/[\s&,/-]+/).filter(w => w.length > 2 && w !== 'and').forEach(w => { const stem = w.replace(/(ies|es|s)$/, ''); if (t.includes(' ' + w + ' ') || (stem.length > 3 && t.includes(' ' + stem))) score += 8; });
+    VOICE_CAT_WORDS.forEach(([re, words]) => { if (re.test(n)) words.split(' ').forEach(w => { if (w.length > 1 && t.includes(' ' + w + ' ')) score += w.length > 3 ? 4 : 2; }); });
+    if (score > bestScore) { bestScore = score; best = c; }
+  });
+  return best;
+}
+function voiceStoreName(text) { // a known shop or brand said in the sentence, for the payee
+  const t = ' ' + voiceNorm(text) + ' ';
+  const brands = 'panda danube lulu othaim tamimi carrefour bindawood nesto puregold albaik al-baik mcdonalds kfc starbucks jollibee hungerstation jahez talabat uber careem aldrees sasco stc mobily zain globe smart netflix spotify amazon noon shein nahdi aldawaa meralco ikea extra jarir'.split(' ');
+  const hit = brands.find(b => t.includes(' ' + b + ' ')); if (!hit) return '';
+  return hit === 'albaik' || hit === 'al-baik' ? 'Al Baik' : hit === 'mcdonalds' ? "McDonald's" : hit === 'kfc' || hit === 'stc' ? hit.toUpperCase() : hit[0].toUpperCase() + hit.slice(1);
+}
+const voiceTitle = s => s.replace(/\b\w/g, c => c.toUpperCase());
+
+// ctx: { accounts, categories, currency (main), today, currencies }
+function voiceParse(raw, ctx) {
+  const original = (raw || '').trim();
+  let t = voiceWordsToDigits(voiceNorm(original));
+  const r = { text: original };
+  // questions
+  if (/^(how much|what( i)?s|what is|what are|whats|show( me)?|tell me|do i have|how many|magkano)\b/.test(t) || /\?\s*$/.test(original)) {
+    r.intent = 'question';
+    r.metric = /\b(balance|have|left in|in my|net worth|worth)\b/.test(t) && !/\bspen[dt]\b/.test(t) ? 'balance' : /\b(income|earn|earned|received|salary|made)\b/.test(t) ? 'income' : /\btransfer/.test(t) ? 'transfer' : /\bbudget/.test(t) ? 'budget' : 'expense';
+    r.period = /\blast month\b/.test(t) ? 'last-month' : /\btoday\b/.test(t) ? 'today' : /\byesterday\b/.test(t) ? 'yesterday' : /\b(this|the) week\b|\bthis past week\b/.test(t) ? 'week' : /\blast week\b/.test(t) ? 'last-week' : /\b(this )?year\b/.test(t) ? 'year' : 'month';
+    const cat = voiceFindCategory(t, ctx.categories, r.metric === 'income' ? 'income' : 'expense');
+    const catByName = cat && (' ' + t + ' ').includes(' ' + voiceNorm(cat.name).split(' ')[0].replace(/s$/, '')) ? cat : null;
+    const cWords = cat ? VOICE_CAT_WORDS.find(([re]) => re.test(voiceNorm(cat.name))) : null;
+    if (cat && (catByName || (cWords && cWords[1].split(' ').some(w => w.length > 3 && (' ' + t + ' ').includes(' ' + w + ' '))))) r.category = cat;
+    r.account = voiceFindAccount(t.replace(/^.*?\b(in|on|of|for)\s+(my\s+)?/, ''), ctx.accounts);
+    if (r.account && !(' ' + t + ' ').match(/\b(account|card|cash|bank|wallet|savings)\b/) && !(' ' + t + ' ').includes(' ' + voiceNorm(r.account.name) + ' ')) r.account = null;
+    const cur = VOICE_CUR.find(([re]) => re.test(t)); if (cur) r.currency = cur[1];
+    return r;
+  }
+  if (/^(cancel|stop|never mind|nevermind|close|exit|quit)\b/.test(t)) return { ...r, intent: 'cancel' };
+  r.intent = 'record';
+  // type
+  if (/\b(transfer(red)?|move[ds]?|moving)\b/.test(t) || /\b(withdr[ae]w|withdrawal)\b/.test(t)) r.type = 'transfer';
+  else if (/\b(received|receive|got paid|earned|earn|income|salary|payroll|sahod|bonus|refund|dividends?|interest earned|sold|deposit(ed)? (my )?(salary|pay))\b/.test(t)) r.type = 'income';
+  else if (/\b(spent|spend|spending|paid|pay|bought|buy|purchased?|expense|cost|gastos|bayad|gave|sent|send|donated?|charged)\b/.test(t)) r.type = 'expense';
+  // date
+  const d = voiceDate(t, ctx.today); if (d) { r.date = d.date; t = t.replace(d.m, ' '); }
+  // currency
+  const cur = VOICE_CUR.find(([re]) => re.test(t)); if (cur) r.currency = cur[1];
+  // amount: a number next to a currency word wins, else the first number that is not a day of month already used
+  const am = t.match(/(?:\$|€|£|₹|₱)\s?(\d+(?:\.\d{1,2})?)/) || t.match(/(\d+(?:\.\d{1,2})?)\s?(?:riyals?|sar|sr|pesos?|php|dollars?|usd|bucks?|dirhams?|aed|euros?|eur|pounds?|gbp|rupees?|inr|dinars?|kwd|qar|yen|jpy|yuan|cny)\b/) || t.match(/\b(\d+(?:\.\d{1,2})?)\b/);
+  if (am) r.amount = Math.round(parseFloat(am[1]) * 100) / 100;
+  // accounts
+  const acctPhrase = re => { const m = t.match(re); return m ? m[1] : ''; };
+  const fromP = acctPhrase(/\b(?:from|using|with|via|through|by|on|charged to|out of|paid with|paid by)\s+(?:my\s+|the\s+|our\s+)?([\p{L}\p{N} -]{2,40}?)(?=\s+(?:to|into|for|at|on|from|yesterday|today|and)\b|$)/u);
+  const toP = acctPhrase(/\b(?:to|into|in)\s+(?:my\s+|the\s+|our\s+)?([\p{L}\p{N} -]{2,40}?)(?=\s+(?:from|for|at|on|yesterday|today|and)\b|$)/u);
+  if (r.type === 'transfer') {
+    r.account = voiceFindAccount(fromP, ctx.accounts, r.currency);
+    r.to_account = voiceFindAccount(toP, ctx.accounts.filter(a => !r.account || a.id !== r.account.id), null);
+    if (!r.to_account && /\bwithdr/.test(t)) r.to_account = r.to_account || ctx.accounts.find(a => a.type === 'cash' && !a.archived) || null;
+  } else if (r.type === 'income') {
+    r.account = voiceFindAccount(toP, ctx.accounts, r.currency) || voiceFindAccount(fromP.match(/\b(card|cash|bank|account|wallet|savings)\b/) ? fromP : '', ctx.accounts, r.currency);
+  } else {
+    r.account = voiceFindAccount(fromP, ctx.accounts, r.currency) || (/\b(cash|card|credit card|bank|debit)\b/.test(t) ? voiceFindAccount(t, ctx.accounts, r.currency) : null);
+  }
+  // category (of the right kind)
+  if (r.type !== 'transfer') {
+    const ty = r.type || 'expense'; const cat = voiceFindCategory(t, ctx.categories, ty);
+    if (cat) r.category = cat;
+    if (!r.type && !cat) { const inc = voiceFindCategory(t, ctx.categories, 'income'); if (inc) { r.category = inc; r.type = 'income'; } }
+    if (!r.type && r.category) r.type = r.category.kind || r.category.type;
+  }
+  // payee: "at X", "from X" (income), "to X" (a person), or a known brand
+  const stopW = '(?=\\s+(?:for|from|on|using|with|via|by|to|into|yesterday|today|and|paid|in|last)\\b|$)';
+  let pm = t.match(new RegExp(`\\bat\\s+(?:the\\s+)?([\\p{L}\\p{N}' -]{2,40}?)${stopW}`, 'u'));
+  if (!pm && r.type === 'income') pm = t.match(new RegExp(`\\bfrom\\s+(?:my\\s+)?([\\p{L}\\p{N}' -]{2,40}?)${stopW}`, 'u'));
+  if (!pm && r.type === 'expense') pm = t.match(new RegExp(`\\b(?:to|for)\\s+(?:my\\s+)?([\\p{L}\\p{N}' -]{2,40}?)${stopW}`, 'u'));
+  let payee = pm ? pm[1].replace(/\b\d+(\.\d+)?\b.*$/, '').replace(/^(a|an|the|my|our)\s+/, '').trim() : '';
+  const isAcct = payee && voiceFindAccount(payee, ctx.accounts) && voiceNorm(payee).split(' ').every(w => VOICE_STOP.has(w) || ctx.accounts.some(a => voiceNorm(a.name).includes(w)) || /^(card|cash|bank|wallet)$/.test(w));
+  const isCat = payee && r.category && voiceNorm(r.category.name).includes(voiceNorm(payee).replace(/s$/, ''));
+  if (payee && !isAcct && !isCat && !/^(the|a|my|it|that|this|work)$/.test(payee)) r.payee = voiceTitle(payee);
+  if (!r.payee) { const b = voiceStoreName(t); if (b) r.payee = b; }
+  const nm = original.match(/\b(?:note|memo)\s*[:,-]?\s+(.+)$/i); if (nm) r.note = nm[1].trim();
+  return r;
+}
+
+// one answer to one question of the assistant
+function voiceAnswer(field, raw, ctx, draft) {
+  const t = voiceWordsToDigits(voiceNorm(raw || ''));
+  if (/^(cancel|stop|never mind|nevermind|close|exit|quit)\b/.test(t)) return { cancel: true };
+  if (field === 'confirm') {
+    if (/^(yes|yeah|yep|yup|sure|ok|okay|correct|right|save|save it|confirm|go ahead|do it|oo|opo|sige|tama|naam|yes please|thats right|that is right|perfect|good)\b/.test(t)) return { yes: true };
+    if (/^(no|nope|wrong|not right|hindi)\b$/.test(t)) return { no: true };
+    if (/\b(form|edit|open)\b/.test(t) && !/\b(amount|account|category)\b/.test(t)) return { form: true };
+    const p = voiceParse(raw, ctx); const fix = {};
+    const tt = ' ' + t + ' ';
+    if (/\b(amount|make it|change it to|should be|it was|actually)\b/.test(tt) && p.amount) fix.amount = p.amount;
+    if (p.currency && p.currency !== draft.currency) fix.currency = p.currency;
+    const acc = voiceFindAccount(t.replace(/\b(change|account|to|make it|use|the|from)\b/g, ' '), ctx.accounts); if (acc && /\b(account|card|cash|bank|wallet|from|savings|use)\b/.test(tt)) fix.account = acc;
+    const cat = voiceFindCategory(t, ctx.categories, draft.type === 'income' ? 'income' : 'expense'); if (cat && /\b(category|for|it was|its|is)\b/.test(tt)) fix.category = cat;
+    if (p.date && p.date !== draft.date) fix.date = p.date;
+    if (/\b(income|expense|transfer)\b/.test(tt) && /\b(its|it is|make it|change|type)\b/.test(tt)) fix.type = /income/.test(tt) ? 'income' : /transfer/.test(tt) ? 'transfer' : 'expense';
+    const pay = t.match(/\b(?:payee|at|shop|store)\s+(?:is\s+|to\s+)?([\p{L}\p{N} '-]{2,40})$/u); if (pay) fix.payee = voiceTitle(pay[1].trim());
+    if (!Object.keys(fix).length && p.amount && !p.type) fix.amount = p.amount;
+    return Object.keys(fix).length ? { fix } : { unknown: true };
+  }
+  if (field === 'type') {
+    if (/\b(expense|spent|spend|paid|pay|bought|cost|out|gastos)\b/.test(t)) return { value: 'expense' };
+    if (/\b(income|received|earned|salary|in|got)\b/.test(t)) return { value: 'income' };
+    if (/\b(transfer|moved|move)\b/.test(t)) return { value: 'transfer' };
+    return { unknown: true };
+  }
+  if (field === 'amount') {
+    const m = t.match(/(\d+(?:\.\d{1,2})?)/); const cur = VOICE_CUR.find(([re]) => re.test(t));
+    return m && +m[1] > 0 ? { value: Math.round(parseFloat(m[1]) * 100) / 100, currency: cur ? cur[1] : undefined } : { unknown: true };
+  }
+  if (field === 'account' || field === 'to_account') {
+    const list = field === 'to_account' && draft.account ? ctx.accounts.filter(a => a.id !== draft.account.id) : ctx.accounts;
+    const ord = t.match(/\b(first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th|number (\d))\b/);
+    if (ord) { const i = ord[2] ? +ord[2] - 1 : { first: 0, '1st': 0, second: 1, '2nd': 1, third: 2, '3rd': 2, fourth: 3, '4th': 3, fifth: 4, '5th': 4 }[ord[1]]; const active = list.filter(a => !a.archived); if (i >= 0 && active[i]) return { value: active[i] }; }
+    const a = voiceFindAccount(t, list, draft.currency); return a ? { value: a } : { unknown: true };
+  }
+  if (field === 'category') {
+    if (/^(skip|none|no category|uncategori[sz]ed|other|nothing|no)\b/.test(t)) { const other = ctx.categories.find(c => (c.kind || c.type) === (draft.type || 'expense') && /^other/i.test(c.name)); return { value: other || null, skip: !other }; }
+    const c = voiceFindCategory(t, ctx.categories, draft.type || 'expense'); return c ? { value: c } : { unknown: true };
+  }
+  return { unknown: true };
+}
+// ==/VOICE-PARSE==
+
+// ================= Voice assistant: speak or type, the app asks for what is missing =================
+const VOICE_LANGS = [['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['en-PH', 'English (Philippines)'], ['en-IN', 'English (India)'], ['en-AU', 'English (Australia)']];
+const voiceLang = () => { try { return localStorage.getItem('md-voice-lang') || (VOICE_LANGS.some(l => l[0] === navigator.language) ? navigator.language : 'en-US'); } catch { return 'en-US'; } };
+const voiceTalks = () => { try { return localStorage.getItem('md-voice-talk') !== 'off'; } catch { return true; } };
+const VoiceIO = {
+  plug: n => (window.MD_NATIVE && window.Capacitor && window.Capacitor.Plugins ? window.Capacitor.Plugins[n] : null),
+  canListen() { return !!(this.plug('SpeechRecognition') || window.SpeechRecognition || window.webkitSpeechRecognition); },
+  _rec: null,
+  async listen(onPartial) {
+    const SR = this.plug('SpeechRecognition');
+    if (SR) {
+      const av = await SR.available().catch(() => ({ available: false }));
+      if (!av.available) throw Object.assign(new Error('Speech recognition is not available on this phone. Install or update the Google app, then try again.'), { code: 'unavailable' });
+      let p = await SR.checkPermissions().catch(() => ({}));
+      if (p.speechRecognition !== 'granted') p = await SR.requestPermissions().catch(() => ({}));
+      if (p.speechRecognition !== 'granted') throw Object.assign(new Error('Microphone permission was not given. Allow it in your phone Settings → Apps → MoneyDesk → Permissions.'), { code: 'denied' });
+      const r = await SR.start({ language: voiceLang(), maxResults: 3, partialResults: false, popup: false, prompt: 'Speak now' });
+      return (r && r.matches && r.matches[0]) || '';
+    }
+    const W = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!W) throw Object.assign(new Error('This browser cannot listen. Type your answer instead, or use Chrome / Safari.'), { code: 'unavailable' });
+    return new Promise((resolve, reject) => {
+      const rec = new W(); this._rec = rec; let done = false, last = '';
+      rec.lang = voiceLang(); rec.interimResults = true; rec.maxAlternatives = 1; rec.continuous = false;
+      rec.onresult = e => { let fin = '', tmp = ''; for (let i = e.resultIndex; i < e.results.length; i++) { (e.results[i].isFinal ? (fin += e.results[i][0].transcript) : (tmp += e.results[i][0].transcript)); } last = fin || tmp || last; onPartial && onPartial(last); if (fin) { done = true; resolve(fin); try { rec.stop(); } catch {} } };
+      rec.onerror = e => { if (done) return; done = true; if (e.error === 'no-speech' || e.error === 'aborted') resolve(''); else reject(Object.assign(new Error(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Microphone permission was not given. Allow the microphone for this app in your browser settings.' : e.error === 'network' ? 'Voice needs an internet connection in this browser. Type instead, or try again.' : 'Could not listen: ' + e.error), { code: e.error })); };
+      rec.onend = () => { this._rec = null; if (!done) { done = true; resolve(last); } };
+      try { rec.start(); } catch (e) { done = true; reject(e); }
+    });
+  },
+  stop() { const SR = this.plug('SpeechRecognition'); if (SR) SR.stop().catch(() => {}); if (this._rec) try { this._rec.abort(); } catch {} this.hush(); },
+  async speak(text) {
+    if (!voiceTalks() || !text) return;
+    const TTS = this.plug('TextToSpeech');
+    if (TTS) { try { await TTS.speak({ text, lang: voiceLang(), rate: 1.0, pitch: 1.0, volume: 1.0, category: 'playback' }); } catch {} return; }
+    if (!window.speechSynthesis) return;
+    await new Promise(res => { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = voiceLang(); u.rate = 1.02; u.onend = u.onerror = res; speechSynthesis.speak(u); setTimeout(res, 1200 + text.length * 90); } catch { res(); } });
+  },
+  hush() { const TTS = this.plug('TextToSpeech'); if (TTS) TTS.stop().catch(() => {}); try { window.speechSynthesis && speechSynthesis.cancel(); } catch {} },
+};
+
+async function voiceAssistant({ listenNow = false } = {}) {
+  if (!S.accounts.length || !S.categories.length || !S.fx) await loadRefs();
+  if (!S.accounts.filter(a => !a.archived).length) { toast('Add an account first', true); location.hash = '#/accounts'; return; }
+  const ctx = () => ({ accounts: S.accounts.filter(a => !a.archived), categories: S.categories, currency: S.user.currency, today: today() });
+  let draft = {}, pending = null, auto = listenNow && VoiceIO.canListen(), busy = false, quiet = 0, open = true, changed = false;
+  const examples = ['Spent 45 riyals on groceries at Panda with my credit card', 'Received my salary 14,500 into Main Bank Account', 'Transfer 2,000 from bank to savings', 'How much did I spend this month?'];
+  modal({ title: `${svgIcon('mic', 20)} Voice assistant`, foot: false, body: `
+    <div class="va-log" id="va-log"></div>
+    <div class="va-chips" id="va-chips"></div>
+    <div class="va-bar">
+      <button type="button" class="va-mic" id="va-mic" aria-label="Talk">${svgIcon('mic', 26)}</button>
+      <div class="va-type"><input class="input" id="va-in" placeholder="Or type here…" autocomplete="off" enterkeyhint="send"><button type="button" class="btn primary sm" id="va-send">Send</button></div>
+    </div>
+    <div class="va-status faint" id="va-status"></div>
+    <details class="va-set"><summary>Voice settings</summary>
+      <div class="row wrap" style="gap:10px;margin-top:8px"><select class="input" id="va-lang" style="max-width:220px">${VOICE_LANGS.map(([v, l]) => opt(v, l, voiceLang())).join('')}</select>
+      <label class="row" style="gap:6px;font-size:14px"><input type="checkbox" id="va-talk" ${voiceTalks() ? 'checked' : ''}> Read questions and answers aloud</label></div></details>`,
+    onOpen: root => {
+      root.classList.add('va-modal');
+      root.querySelector('.modal-head [data-x]').addEventListener('click', () => { open = false; VoiceIO.stop(); });
+    } });
+  const $l = () => document.getElementById('va-log'); if (!$l()) return;
+  const overlay = document.querySelector('#modal-root .overlay');
+  const stillOpen = () => open && document.getElementById('va-log');
+  new MutationObserver((m, obs) => { if (!document.getElementById('va-log')) { open = false; VoiceIO.stop(); obs.disconnect(); if (changed && !document.querySelector('#modal-root .modal')) route(); } }).observe(document.getElementById('modal-root'), { childList: true });
+  overlay && overlay.addEventListener('mousedown', e => { if (e.target === overlay) { open = false; VoiceIO.stop(); } });
+  const bubble = (who, html) => { const d = document.createElement('div'); d.className = 'va-msg ' + who; d.innerHTML = html; $l().appendChild(d); $l().scrollTop = 1e6; d.scrollIntoView({ block: 'nearest' }); return d; };
+  const status = t => { const s = document.getElementById('va-status'); if (s) s.textContent = t || ''; };
+  const chips = list => { const c = document.getElementById('va-chips'); if (!c) return; c.innerHTML = (list || []).map((x, i) => `<button type="button" class="va-chip ${x.cls || ''}" data-i="${i}">${x.html || esc(x.label)}</button>`).join(''); $$('[data-i]', c).forEach(b => b.onclick = () => { const x = list[+b.dataset.i]; VoiceIO.stop(); x.act ? x.act() : handle(x.say || x.label, true); }); };
+  const fm = (n, cur) => money(n, { cur });
+  const accLabel = a => a ? (isMain(a.currency) ? a.name : `${a.name} (${a.currency})`) : '';
+  async function say(text, html) { bubble('bot', html || esc(text)); if (!stillOpen()) return; status(''); await VoiceIO.speak(text.replace(/[₱$€£₹]/g, m => ({ '₱': ' pesos ', '$': ' dollars ', '€': ' euros ', '£': ' pounds ', '₹': ' rupees ' }[m]))); }
+  async function listenLoop() {
+    if (!auto || !stillOpen() || busy) return;
+    busy = true; const mic = document.getElementById('va-mic'); mic && mic.classList.add('on'); status('Listening… speak now');
+    let heard = '';
+    try { heard = await VoiceIO.listen(p => status('“' + p + '”')); }
+    catch (e) { auto = false; status(''); busy = false; mic && mic.classList.remove('on'); bubble('bot warn', esc(e.message || 'Could not listen.')); return; }
+    busy = false; mic && mic.classList.remove('on'); status('');
+    if (!stillOpen()) return;
+    if (!heard.trim()) { quiet++; if (quiet >= 2) { auto = false; status('Tap the microphone to talk.'); return; } status('I didn’t hear anything — listening again…'); return listenLoop(); }
+    quiet = 0; handle(heard);
+  }
+  const typeWord = t => ({ expense: 'expense', income: 'income', transfer: 'transfer' }[t]);
+  const accCur = a => (a && a.currency) || S.user.currency;
+  function summary() {
+    const d = draft, c = d.currency || accCur(d.account);
+    const amt = fm(d.amount, c);
+    const parts = d.type === 'transfer' ? `Transfer of ${amt} from ${d.account.name} to ${d.to_account.name}` :
+      `${d.type === 'income' ? 'Income' : 'Expense'} of ${amt}${d.category ? (d.type === 'income' ? ` (${d.category.name})` : ` for ${d.category.name}`) : ''}${d.payee ? (d.type === 'income' ? ` from ${d.payee}` : ` at ${d.payee}`) : ''}, ${d.type === 'income' ? 'into' : 'from'} ${d.account.name}`;
+    const when = d.date && d.date !== today() ? `on ${new Date(d.date + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}` : 'today';
+    const conv = d.currency && d.currency !== accCur(d.account) ? ` That is about ${fm(fxConvert(d.amount, d.currency, accCur(d.account)), accCur(d.account))} in ${d.account.name}.` : '';
+    return { text: `${parts}, ${when}.${conv}`, card: `<div class="va-card"><div class="va-card-top"><span class="pill ${d.type}">${typeWord(d.type)}</span><strong class="num ${d.type === 'income' ? 'pos' : d.type === 'expense' ? 'neg' : 'xfer'}">${amt}</strong></div>
+      <dl>${d.type === 'transfer' ? `<dt>From</dt><dd>${esc(accLabel(d.account))}</dd><dt>To</dt><dd>${esc(accLabel(d.to_account))}</dd>` : `<dt>${d.type === 'income' ? 'Into' : 'Account'}</dt><dd>${esc(accLabel(d.account))}</dd><dt>Category</dt><dd>${esc(d.category ? d.category.name : 'Uncategorised')}</dd>${d.payee ? `<dt>${d.type === 'income' ? 'From' : 'Payee'}</dt><dd>${esc(d.payee)}</dd>` : ''}`}
+      <dt>Date</dt><dd>${esc(new Date((d.date || today()) + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}</dd>${d.note ? `<dt>Note</dt><dd>${esc(d.note)}</dd>` : ''}${conv ? `<dt>Charged</dt><dd>≈ ${esc(fm(fxConvert(d.amount, d.currency, accCur(d.account)), accCur(d.account)))}</dd>` : ''}</dl></div>` };
+  }
+  function pickAccountAuto(list) {
+    const act = S.accounts.filter(a => !a.archived && (!list || list.includes(a)));
+    if (act.length === 1) return act[0];
+    if (draft.currency) { const same = act.filter(a => accCur(a) === draft.currency); if (same.length === 1) return same[0]; }
+    return null;
+  }
+  async function next() {
+    const d = draft;
+    if (!d.type) { pending = 'type'; chips([{ label: 'Expense', say: 'expense' }, { label: 'Income', say: 'income' }, { label: 'Transfer', say: 'transfer' }]); await say('Is this an expense, income, or a transfer?'); return listenLoop(); }
+    if (!d.amount) { pending = 'amount'; chips([]); await say(d.type === 'income' ? 'How much did you receive?' : d.type === 'transfer' ? 'How much did you transfer?' : 'How much was it?'); return listenLoop(); }
+    if (!d.account) { const a = pickAccountAuto(); if (a) d.account = a; }
+    if (!d.account) { pending = 'account'; const act = S.accounts.filter(a => !a.archived).sort((a, b) => (d.currency ? (accCur(b) === d.currency) - (accCur(a) === d.currency) : 0)); chips(act.map(a => ({ label: accLabel(a), act: () => { bubble('me', esc(a.name)); d.account = a; next(); } })));
+      await say(d.type === 'income' ? 'Which account did it go into?' : d.type === 'transfer' ? 'Which account is it from?' : 'Which account did you pay from?'); return listenLoop(); }
+    if (d.type === 'transfer' && !d.to_account) { const others = S.accounts.filter(a => !a.archived && a.id !== d.account.id); if (others.length === 1) d.to_account = others[0]; else { pending = 'to_account'; chips(others.map(a => ({ label: accLabel(a), act: () => { bubble('me', esc(a.name)); d.to_account = a; next(); } }))); await say('Which account is it going to?'); return listenLoop(); } }
+    if (d.type !== 'transfer' && d.category === undefined) { pending = 'category'; const kind = d.type; const cats = S.categories.filter(c => c.kind === kind);
+      chips([...cats.map(c => ({ html: `${catIcon(c.icon, 14)} ${esc(c.name)}`, act: () => { bubble('me', esc(c.name)); d.category = c; next(); } })), { label: 'Skip', cls: 'ghost', act: () => { bubble('me', 'Skip'); d.category = null; next(); } }]);
+      await say(kind === 'income' ? 'What kind of income is it? For example, salary.' : 'What was it for? For example, groceries or fuel.'); return listenLoop(); }
+    pending = 'confirm';
+    const s = summary();
+    chips([{ label: 'Save', cls: 'primary', act: () => { bubble('me', 'Save'); save(); } }, { label: 'Open in form', act: () => toForm() }, { label: 'Start over', cls: 'ghost', act: () => { bubble('me', 'Start over'); draft = {}; pending = null; chips(examples.map(e => ({ label: e }))); say('Okay. What would you like to record?').then(listenLoop); } }]);
+    await say(s.text + ' Shall I save it?', esc(s.text) + s.card + '<div class="va-q">Shall I save it? Say “yes”, or tell me what to change — for example “amount 60” or “account cash”.</div>');
+    return listenLoop();
+  }
+  function bodyOf() {
+    const d = draft, ac = accCur(d.account), cur = d.currency || ac;
+    const b = { type: d.type, amount: d.amount, account_id: d.account.id, date: d.date || today(), payee: d.payee || '', note: d.note || '', category_id: d.type === 'transfer' ? null : (d.category ? d.category.id : null) };
+    if (cur !== ac) { b.orig_currency = cur; b.orig_amount = d.amount; b.amount = Math.round(fxConvert(d.amount, cur, ac) * 100) / 100; }
+    if (d.type === 'transfer') { b.to_account_id = d.to_account.id; const tc = accCur(d.to_account); if (tc !== ac) b.to_amount = Math.round(fxConvert(b.amount, ac, tc) * 100) / 100; }
+    return b;
+  }
+  async function save() {
+    pending = null; chips([]);
+    try { await api('POST', '/transactions', bodyOf()); }
+    catch (e) { await say('Sorry, I could not save it. ' + (e.message || '')); pending = 'confirm'; return next(); }
+    const what = `${fm(draft.amount, draft.currency || accCur(draft.account))} ${typeWord(draft.type)}`;
+    toast('Saved ' + what); draft = {};
+    if (!stillOpen()) return;
+    changed = true;
+    chips([{ label: 'Record another' , act: () => { bubble('me', 'Record another'); say('Okay, go ahead.').then(() => { auto = auto || false; listenLoop(); }); } }, { label: 'Done', cls: 'ghost', act: () => { open = false; VoiceIO.stop(); closeModal(); } }]);
+    await say(`Saved: ${what}. Anything else?`); return listenLoop();
+  }
+  function toForm() {
+    const d = draft; const ac = accCur(d.account || {}); open = false; VoiceIO.stop(); closeModal();
+    txModal(null, { type: d.type || 'expense', amount: d.amount || '', account_id: d.account && d.account.id, to_account_id: d.to_account && d.to_account.id, category_id: d.category ? d.category.id : '', payee: d.payee || '', date: d.date, note: d.note, pay_currency: d.currency && d.account && d.currency !== ac ? d.currency : '' });
+  }
+  function periodRange(p) {
+    const t = today(), dt = s => new Date(s + 'T12:00:00Z'), iso = x => x.toISOString().slice(0, 10), shift = (s, n) => { const x = dt(s); x.setUTCDate(x.getUTCDate() + n); return iso(x); };
+    if (p === 'today') return [t, t, 'today'];
+    if (p === 'yesterday') { const y = shift(t, -1); return [y, y, 'yesterday']; }
+    if (p === 'week') { const wd = (dt(t).getUTCDay() + 6) % 7; return [shift(t, -wd), t, 'this week']; }
+    if (p === 'last-week') { const wd = (dt(t).getUTCDay() + 6) % 7; return [shift(t, -wd - 7), shift(t, -wd - 1), 'last week']; }
+    if (p === 'year') return [t.slice(0, 4) + '-01-01', t, 'this year'];
+    if (p === 'last-month') { const x = dt(t.slice(0, 7) + '-01'); x.setUTCMonth(x.getUTCMonth() - 1); const b = monthBounds(iso(x).slice(0, 7)); return [b.from, b.to, 'last month']; }
+    const b = monthBounds(t.slice(0, 7)); return [b.from, t, 'this month'];
+  }
+  const joinAnd = arr => arr.length <= 1 ? (arr[0] || '') : arr.slice(0, -1).join(', ') + ' and ' + arr[arr.length - 1];
+  async function answer(q) {
+    pending = null; chips([]);
+    try {
+      if (q.metric === 'balance') {
+        const accs = (await api('GET', '/accounts')).filter(a => !a.archived);
+        if (q.account) { const a = accs.find(x => x.id === q.account.id); await say(`${a.name} has ${fm(a.balance, a.currency)}.`); }
+        else {
+          const by = {}; accs.forEach(a => { (by[a.currency] = by[a.currency] || { sum: 0, n: 0 }); by[a.currency].sum += a.balance; by[a.currency].n++; });
+          const list = Object.entries(by).filter(([c]) => !q.currency || c === q.currency).map(([c, v]) => `${fm(v.sum, c)} in ${v.n} account${v.n === 1 ? '' : 's'}`);
+          await say(`You have ${joinAnd(list)}.`, esc(`You have ${joinAnd(list)}.`) + `<div class="va-card"><dl>${accs.filter(a => !q.currency || a.currency === q.currency).map(a => `<dt>${esc(a.name)}</dt><dd class="num ${a.balance < 0 ? 'neg' : ''}">${esc(fm(a.balance, a.currency))}</dd>`).join('')}</dl></div>`);
+        }
+      } else if (q.metric === 'budget') {
+        const bs = await api('GET', `/budgets?month=${today().slice(0, 7)}`);
+        const list = (q.category ? bs.filter(b => b.category_id === q.category.id) : bs);
+        if (!list.length) await say(q.category ? `You have no budget for ${q.category.name} this month.` : 'You have no budgets set for this month.');
+        else await say(list.slice(0, 4).map(b => `${b.category_name}: ${fm(b.spent)} of ${fm(b.amount)} spent, ${b.amount - b.spent >= 0 ? fm(b.amount - b.spent) + ' left' : fm(b.spent - b.amount) + ' over'}`).join('. ') + '.');
+      } else {
+        const [from, to, label] = periodRange(q.period);
+        const qs = new URLSearchParams({ type: q.metric, from, to, limit: '5000' }); if (q.category) qs.set('category_id', q.category.id); if (q.account) qs.set('account_id', q.account.id);
+        const r = await api('GET', '/transactions?' + qs);
+        const by = {}; r.rows.filter(t => !q.account || t.account_id === q.account.id).forEach(t => { const c = t.account_currency || S.user.currency; by[c] = (by[c] || 0) + t.amount; });
+        const list = Object.entries(by).filter(([c]) => !q.currency || c === q.currency).map(([c, v]) => fm(v, c));
+        const verb = q.metric === 'income' ? 'received' : q.metric === 'transfer' ? 'transferred' : 'spent';
+        const what = q.category ? ` on ${q.category.name}` : '';
+        const n = r.rows.length;
+        await say(list.length ? `You ${verb} ${joinAnd(list)}${q.metric === 'income' && q.category ? ` from ${q.category.name}` : what} ${label}, in ${n} transaction${n === 1 ? '' : 's'}.` : `You have not ${verb} anything${what} ${label}.`);
+        if (n) chips([{ label: 'Show these transactions', act: () => { open = false; VoiceIO.stop(); closeModal(); openTx({ from, to, type: q.metric, category_id: q.category ? q.category.id : '' }); } }]);
+      }
+    } catch (e) { await say('Sorry, I could not look that up.'); }
+    if (stillOpen()) { await say('Anything else?'); listenLoop(); }
+  }
+  function merge(p) {
+    ['type', 'amount', 'currency', 'account', 'to_account', 'payee', 'date', 'note'].forEach(k => { if (p[k] != null && p[k] !== '') draft[k] = p[k]; });
+    if (p.category) draft.category = p.category;
+    if (draft.type === 'transfer') delete draft.category;
+    if (draft.category && draft.type && draft.category.kind !== draft.type) delete draft.category;
+  }
+  async function handle(text, fromChip) {
+    text = (text || '').trim(); if (!text || !stillOpen()) return;
+    bubble('me', esc(text));
+    const c = ctx();
+    if (/^(no|nope|nothing|that'?s all|thats it|that is all|done|no thanks|wala na)\b\.?$/i.test(text) && !pending) { await say('Okay. Bye for now!'); open = false; VoiceIO.stop(); return setTimeout(closeModal, 600); }
+    if (pending && pending !== 'confirm') {
+      const a = voiceAnswer(pending, text, c, draft);
+      if (a.cancel) { await say('Cancelled.'); open = false; return setTimeout(closeModal, 500); }
+      if (!a.unknown) {
+        if (pending === 'type') draft.type = a.value;
+        if (pending === 'amount') { draft.amount = a.value; if (a.currency) draft.currency = a.currency; }
+        if (pending === 'account') draft.account = a.value;
+        if (pending === 'to_account') draft.to_account = a.value;
+        if (pending === 'category') draft.category = a.value || null;
+        return next();
+      }
+      const p = voiceParse(text, c);
+      if (p.intent === 'question') return answer(p);
+      if (p.intent === 'record' && (p.amount || p.account || p.category)) { merge(p); return next(); }
+      await say("Sorry, I didn't catch that."); return next();
+    }
+    if (pending === 'confirm') {
+      const a = voiceAnswer('confirm', text, c, draft);
+      if (a.yes) return save();
+      if (a.cancel) { await say('Okay, I did not save it.'); open = false; return setTimeout(closeModal, 600); }
+      if (a.form) return toForm();
+      if (a.no) { chips([]); await say('What should I change? You can say the amount, account, category or date.'); return listenLoop(); }
+      if (a.fix) { Object.assign(draft, a.fix); if (a.fix.type) { delete draft.category; if (a.fix.type !== 'transfer') delete draft.to_account; } return next(); }
+      await say("Sorry, I didn't understand. Say yes to save, or tell me what to change."); return listenLoop();
+    }
+    const p = voiceParse(text, c);
+    if (p.intent === 'cancel') { open = false; VoiceIO.stop(); return closeModal(); }
+    if (p.intent === 'question') return answer(p);
+    if (!p.type && !p.amount && !p.category) { await say("Sorry, I didn't get that. Try something like: spent 45 riyals on groceries."); return listenLoop(); }
+    merge(p);
+    return next();
+  }
+  // wire controls
+  const inp = document.getElementById('va-in');
+  const sendTyped = () => { const v = inp.value; inp.value = ''; VoiceIO.stop(); busy = false; handle(v); };
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendTyped(); } });
+  document.getElementById('va-send').onclick = sendTyped;
+  document.getElementById('va-mic').onclick = () => { if (!VoiceIO.canListen()) { bubble('bot warn', 'Voice input is not available here. Type instead — I understand the same sentences.'); return; } if (busy) { VoiceIO.stop(); busy = false; auto = false; document.getElementById('va-mic').classList.remove('on'); status(''); return; } VoiceIO.hush(); auto = true; quiet = 0; listenLoop(); };
+  document.getElementById('va-lang').onchange = e => { try { localStorage.setItem('md-voice-lang', e.target.value); } catch {} };
+  document.getElementById('va-talk').onchange = e => { try { localStorage.setItem('md-voice-talk', e.target.checked ? 'on' : 'off'); } catch {} if (!e.target.checked) VoiceIO.hush(); };
+  if (!VoiceIO.canListen()) status('Voice input is not available in this browser — type instead.');
+  chips(examples.map(e => ({ label: e })));
+  await say(auto ? 'Hi! What would you like to record?' : 'Hi! Tell me what to record, or ask me a question.',
+    `<b>Hi! What would you like to record?</b><div class="faint" style="font-size:13px;margin-top:4px">Say it in one sentence — amount, what it was for, the shop and the account. I'll ask for anything missing. You can also ask things like “How much did I spend on groceries this month?”</div>`);
+  listenLoop();
+}
+
 // ---- iPhone / iPad support ----
 const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 if (IS_IOS) document.documentElement.classList.add('ios');
